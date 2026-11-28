@@ -47,7 +47,9 @@ jobs:
           blender --version
 
       - name: Select active hero
-        run: echo "$HERO" > tools/blender/active_hero.txt
+        run: |
+          mkdir -p tools/blender
+          echo "$HERO" > tools/blender/active_hero.txt
 
       - name: Python syntax check
         run: |
