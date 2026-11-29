@@ -33,10 +33,10 @@ class ArenaBots {
         }
       }
       if (tx == null) {
-        final crystal = match.nearestEnemyCrystal(hero);
-        if (crystal == null) continue;
-        tx = crystal.x;
-        ty = crystal.y;
+        final obj = match.nearestEnemyObjective(hero);
+        if (obj == null) continue;
+        tx = obj.$1;
+        ty = obj.$2;
       }
 
       final dx = tx - hero.x;
