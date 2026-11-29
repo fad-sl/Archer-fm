@@ -18,10 +18,16 @@ String inventoryResultAr(InventoryResult r) => switch (r) {
 /// Plan: equipment page with one upgrade page per hero, six slots,
 /// upgrade, sell and duplicate-to-material handling.
 class EquipmentScreen extends StatefulWidget {
-  const EquipmentScreen({super.key, InventoryController? controller})
-      : _controller = controller;
+  const EquipmentScreen({
+    super.key,
+    InventoryController? controller,
+    this.initialHeroId,
+  }) : _controller = controller;
 
   final InventoryController? _controller;
+
+  /// Opens a specific hero's upgrade page (from the home hero cards).
+  final String? initialHeroId;
 
   @override
   State<EquipmentScreen> createState() => _EquipmentScreenState();
@@ -30,7 +36,7 @@ class EquipmentScreen extends StatefulWidget {
 class _EquipmentScreenState extends State<EquipmentScreen> {
   InventoryController get _c =>
       widget._controller ?? InventoryController.instance;
-  String _heroId = heroCatalog.first.id;
+  late String _heroId = widget.initialHeroId ?? heroCatalog.first.id;
   EquipmentSlot? _filter;
 
   @override
@@ -69,7 +75,7 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('المعدات'),
+          title: const Text('الأبطال والمعدات'),
           actions: [
             if (inv != null)
               Padding(
@@ -109,6 +115,29 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
               ),
           ],
         ),
+        const SizedBox(height: 8),
+        Builder(builder: (context) {
+          final level = inv.heroLevel(_heroId);
+          final maxed = level >= Inventory.maxHeroLevel;
+          return Card(
+            key: const ValueKey('hero-upgrade-card'),
+            child: ListTile(
+              leading: const Icon(Icons.military_tech),
+              title: Text('مستوى البطل: $level / ${Inventory.maxHeroLevel}'),
+              subtitle: Text(maxed
+                  ? 'أقصى مستوى'
+                  : 'التطوير: 🪙${inv.heroUpgradeCoinCost(level)} + ${inv.heroUpgradeEmblemCost(level)} ${UpgradeMaterial.heroEmblem.nameAr} · القدرات تُفتح عند 1/10/20/30 والأسلحة عند 1/10/20'),
+              trailing: FilledButton(
+                key: const ValueKey('upgrade-hero'),
+                onPressed: maxed
+                    ? null
+                    : () => _act(
+                        (i) => i.upgradeHero(_heroId), 'ارتفع مستوى البطل'),
+                child: const Text('تطوير'),
+              ),
+            ),
+          );
+        }),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,

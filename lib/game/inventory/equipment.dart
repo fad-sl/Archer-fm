@@ -60,7 +60,8 @@ enum UpgradeMaterial {
   armorShard,
   jewelShard,
   monsterEssence,
-  leather
+  leather,
+  heroEmblem,
 }
 
 extension UpgradeMaterialText on UpgradeMaterial {
@@ -70,6 +71,7 @@ extension UpgradeMaterialText on UpgradeMaterial {
         UpgradeMaterial.jewelShard: 'شظايا المجوهرات',
         UpgradeMaterial.monsterEssence: 'جوهر الوحوش',
         UpgradeMaterial.leather: 'جلد الحقائب',
+        UpgradeMaterial.heroEmblem: 'شارات الأبطال',
       }[this]!;
 }
 

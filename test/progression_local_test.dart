@@ -114,4 +114,31 @@ void main() {
     expect(c.inventoryOrNull!.monsterLevel('stoneGolem'), 2);
     expect(find.text('تم التطوير'), findsOneWidget);
   });
+
+  test('heroes upgrade with coins plus emblems, even unused ones', () {
+    final inv = Inventory.starter()..coins = 100000;
+    expect(inv.upgradeHero('shadow'), InventoryResult.notEnoughMaterials);
+    inv.materials[UpgradeMaterial.heroEmblem] = 1000;
+    expect(inv.upgradeHero('shadow'), InventoryResult.ok);
+    expect(inv.heroLevel('shadow'), 2);
+    expect(inv.heroLevel('ranger'), 1);
+  });
+
+  test('second and third weapons unlock at hero levels 10 and 20', () {
+    final inv = Inventory.starter();
+    bool owns(String id) => inv.items.any((i) => i.templateId == id);
+    expect(owns('ranger_greenbow'), isTrue);
+    expect(owns('ranger_longbow'), isFalse);
+    inv.heroXp['ranger'] = Inventory.xpForLevel(10);
+    inv.grantUnlockedWeapons('ranger');
+    expect(owns('ranger_longbow'), isTrue);
+    expect(owns('ranger_twinshot'), isFalse);
+    final r = inv.grantMatchReward(
+        score: 0,
+        won: false,
+        heroId: 'ranger',
+        heroXpEarned: Inventory.xpForLevel(20));
+    expect(r.levelUp, isTrue);
+    expect(owns('ranger_twinshot'), isTrue);
+  });
 }

@@ -160,6 +160,47 @@ class Inventory {
     return level;
   }
 
+  /// Plan: heroes (even unused ones) are upgraded with permanent currency
+  /// plus their own material.
+  int heroUpgradeCoinCost(int level) => (60 * math.pow(level, 1.3)).round();
+  int heroUpgradeEmblemCost(int level) => 1 + level ~/ 5;
+
+  InventoryResult upgradeHero(String heroId) {
+    final level = heroLevel(heroId);
+    if (level >= maxHeroLevel) return InventoryResult.maxLevel;
+    final coinCost = heroUpgradeCoinCost(level);
+    final emblems = heroUpgradeEmblemCost(level);
+    if (coins < coinCost) return InventoryResult.notEnoughCoins;
+    if (materialOf(UpgradeMaterial.heroEmblem) < emblems) {
+      return InventoryResult.notEnoughMaterials;
+    }
+    coins -= coinCost;
+    materials[UpgradeMaterial.heroEmblem] =
+        materialOf(UpgradeMaterial.heroEmblem) - emblems;
+    heroXp[heroId] = xpForLevel(level + 1);
+    grantUnlockedWeapons(heroId);
+    return InventoryResult.ok;
+  }
+
+  /// Plan: each hero has three weapons, one at the start and two unlocked
+  /// through progression (here at hero levels 10 and 20).
+  static const List<int> weaponUnlockLevels = [1, 10, 20];
+
+  List<EquipmentItem> grantUnlockedWeapons(String heroId) {
+    final def = archerFmHeroes.where((h) => h.id.name == heroId).firstOrNull;
+    if (def == null) return const [];
+    final level = heroLevel(heroId);
+    final added = <EquipmentItem>[];
+    for (var i = 0; i < def.weapons.length; i++) {
+      if (level < weaponUnlockLevels[i]) continue;
+      final id = def.weapons[i].id;
+      if (items.any((it) => it.templateId == id)) continue;
+      final item = addItem(id, Rarity.common);
+      if (item != null) added.add(item);
+    }
+    return added;
+  }
+
   int monsterLevel(String type) => (monsterLevels[type] ?? 1).clamp(1, 40);
 
   int monsterUpgradeCoinCost(int level) => (40 * math.pow(level, 1.2)).round();
@@ -374,6 +415,7 @@ class Inventory {
     final mats = {
       UpgradeMaterial.monsterEssence: 2 + positive ~/ 150,
       UpgradeMaterial.leather: 1 + positive ~/ 300,
+      UpgradeMaterial.heroEmblem: 1 + positive ~/ 200,
     };
     for (final e in mats.entries) {
       materials[e.key] = materialOf(e.key) + e.value;
@@ -385,6 +427,7 @@ class Inventory {
       xp = heroXpEarned;
       heroXp[heroId] = (heroXp[heroId] ?? 0) + xp;
       levelUp = heroLevel(heroId) > before;
+      if (levelUp) grantUnlockedWeapons(heroId);
     }
     // A win adds a wooden chest; chests picked up on the map add one each.
     final chestCount = (won ? 1 : 0) + math.max(0, chestsFound);

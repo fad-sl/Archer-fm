@@ -116,26 +116,32 @@ class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
                     Expanded(
                       child: Card(
                         key: ValueKey('home-hero-${hero.id}'),
+                        clipBehavior: Clip.antiAlias,
                         color: hero.theme.stageMid,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 10, horizontal: 6),
-                          child: Column(
-                            children: [
-                              Icon(Icons.person_pin,
-                                  size: 30, color: hero.theme.accent),
-                              Text(hero.nameAr,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                      color: hero.theme.accent,
-                                      fontWeight: FontWeight.w800)),
-                              Text(
-                                'مستوى ${inv?.heroLevel(hero.id) ?? 1} · قوة ${inv?.heroPower(hero.id) ?? '—'}',
-                                style: const TextStyle(
-                                    fontSize: 11, color: Colors.white70),
-                              ),
-                            ],
+                        // Plan: separate hero-upgrade entry on the home screen.
+                        child: InkWell(
+                          onTap: () =>
+                              _open(EquipmentScreen(initialHeroId: hero.id)),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 10, horizontal: 6),
+                            child: Column(
+                              children: [
+                                Icon(Icons.person_pin,
+                                    size: 30, color: hero.theme.accent),
+                                Text(hero.nameAr,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        color: hero.theme.accent,
+                                        fontWeight: FontWeight.w800)),
+                                Text(
+                                  'مستوى ${inv?.heroLevel(hero.id) ?? 1} · قوة ${inv?.heroPower(hero.id) ?? '—'}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.white70),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -216,8 +222,8 @@ class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
                       icon: Icons.people,
                       title: 'الأصدقاء',
                       subtitle: 'الطلبات والبحث والدعوات',
-                      onTap: () => _open(FriendsScreen(
-                          social: widget.accountService!.social)),
+                      onTap: () => _open(
+                          FriendsScreen(social: widget.accountService!.social)),
                     ),
                   ],
                   if (widget.accountService != null)
@@ -434,8 +440,8 @@ class _GameSettingsScreenState extends State<GameSettingsScreen> {
                     subtitle: Text('الحركة يساراً والهجوم والقدرات يميناً'),
                   ),
                   ListTile(
-                    title: Text(
-                        'الحجم: ${(ControlLayout.scale * 100).round()}٪'),
+                    title:
+                        Text('الحجم: ${(ControlLayout.scale * 100).round()}٪'),
                   ),
                   Slider(
                     key: const ValueKey('settings-control-scale'),
@@ -443,8 +449,7 @@ class _GameSettingsScreenState extends State<GameSettingsScreen> {
                     min: ControlLayout.minScale,
                     max: ControlLayout.maxScale,
                     divisions: 8,
-                    onChanged: (v) =>
-                        update(() => ControlLayout.set(scale: v)),
+                    onChanged: (v) => update(() => ControlLayout.set(scale: v)),
                   ),
                   ListTile(
                     title: Text(
