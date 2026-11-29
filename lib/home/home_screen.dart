@@ -7,9 +7,13 @@ import '../game/match/hero_armory_screen.dart';
 import '../game/auth/player_account_screen.dart';
 import '../game/auth/supabase_account_service.dart';
 import '../hero/hero_assets.dart';
+import '../hero/hero_catalog.dart';
 import '../hero/hero_viewer_screen.dart';
+import '../game/inventory/chests_screen.dart';
+import '../game/inventory/equipment_screen.dart';
+import '../game/inventory/inventory_controller.dart';
 
-class ArcherFmHomeScreen extends StatelessWidget {
+class ArcherFmHomeScreen extends StatefulWidget {
   const ArcherFmHomeScreen({
     super.key,
     required this.loaderFactory,
@@ -19,133 +23,199 @@ class ArcherFmHomeScreen extends StatelessWidget {
   final HeroLoaderFactory loaderFactory;
   final SupabaseAccountService? accountService;
 
-  void _open(BuildContext context, Widget page) {
+  @override
+  State<ArcherFmHomeScreen> createState() => _ArcherFmHomeScreenState();
+}
+
+class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
+  final InventoryController _inventory = InventoryController.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _inventory.addListener(_refresh);
+    _inventory.load().then((_) {}, onError: (Object error) {
+      debugPrint('Inventory unavailable on home: $error');
+    });
+  }
+
+  @override
+  void dispose() {
+    _inventory.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  void _open(Widget page) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => page),
     );
   }
 
+  Widget _stat(IconData icon, String text, Key key) => Container(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white10,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16, color: const Color(0xFFFFC857)),
+            const SizedBox(width: 4),
+            Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final inv = _inventory.inventoryOrNull;
+    final loaderFactory = widget.loaderFactory;
     return Scaffold(
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final compact = constraints.maxHeight < 430;
-            return SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 18 : 28,
-                vertical: compact ? 12 : 24,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.bolt, size: 30, color: Color(0xFFFFC857)),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'آرتشر إف إم',
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
+                  ),
+                  const Spacer(),
+                  _stat(Icons.shield, 'قوة الحساب ${inv?.accountPower ?? '—'}',
+                      const ValueKey('home-account-power')),
+                  const SizedBox(width: 8),
+                  _stat(Icons.monetization_on, '${inv?.coins ?? '—'}',
+                      const ValueKey('home-coins')),
+                ],
               ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - (compact ? 24 : 48),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Icon(
-                      Icons.bolt,
-                      size: 42,
-                      color: Color(0xFFFFC857),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'آرتشر إف إم',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1,
+              const SizedBox(height: 10),
+              // Plan: the main screen shows all four heroes.
+              Row(
+                children: [
+                  for (final hero in heroCatalog)
+                    Expanded(
+                      child: Card(
+                        key: ValueKey('home-hero-${hero.id}'),
+                        color: hero.theme.stageMid,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 10, horizontal: 6),
+                          child: Column(
+                            children: [
+                              Icon(Icons.person_pin,
+                                  size: 30, color: hero.theme.accent),
+                              Text(hero.nameAr,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: hero.theme.accent,
+                                      fontWeight: FontWeight.w800)),
+                              Text(
+                                'قوة ${inv?.heroPower(hero.id) ?? '—'}',
+                                style: const TextStyle(
+                                    fontSize: 11, color: Colors.white70),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'ساحة المعركة بانتظارك',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                    SizedBox(height: compact ? 16 : 28),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 14,
-                      runSpacing: 14,
-                      children: [
-                        _HomeAction(
-                          icon: Icons.sports_esports,
-                          title: 'المباراة',
-                          subtitle: 'إنشاء غرفة أو الانضمام إلى مباراة',
-                          onTap: () => _open(
-                            context,
-                            const MatchLoadoutScreen(),
-                          ),
-                        ),
-                        _HomeAction(
-                          icon: Icons.smart_toy,
-                          title: 'تدريب ضد البوتات',
-                          subtitle: 'مباراة محلية ضد ثلاثة خصوم آليين',
-                          onTap: () => _open(
-                            context,
-                            BotsMatchSetupScreen(loaderFactory: loaderFactory),
-                          ),
-                        ),
-                        _HomeAction(
-                          icon: Icons.groups,
-                          title: 'الأبطال',
-                          subtitle: 'استعراض الأبطال وحركاتهم',
-                          onTap: () => _open(
-                            context,
-                            HeroViewerScreen(loaderFactory: loaderFactory),
-                          ),
-                        ),
-                        _HomeAction(
-                          icon: Icons.inventory_2,
-                          title: 'ترسانة الأبطال',
-                          subtitle: 'استعراض الأسلحة والضربات الخاصة',
-                          onTap: () => _open(
-                            context,
-                            const HeroArmoryScreen(),
-                          ),
-                        ),
-                        if (accountService != null)
-                          _HomeAction(
-                            icon: Icons.account_circle,
-                            title: 'حساب اللاعب',
-                            subtitle:
-                                'الملف الشخصي ورصيد العملات وسجل المباريات',
-                            onTap: () => _open(
-                              context,
-                              PlayerAccountScreen(
-                                  accountService: accountService!),
-                            ),
-                          ),
-                        _HomeAction(
-                          icon: Icons.settings,
-                          title: 'الإعدادات',
-                          subtitle: 'التحكم والاهتزاز',
-                          onTap: () => _open(
-                            context,
-                            const GameSettingsScreen(),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    const Text(
-                      'اللعب بلا إعلانات',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Color(0xFF9CCFB0),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Plan: a prominent Play button.
+              SizedBox(
+                height: 56,
+                child: FilledButton.icon(
+                  key: const ValueKey('home-play'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFC857),
+                    foregroundColor: Colors.black,
+                    textStyle: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.w900),
+                  ),
+                  onPressed: () =>
+                      _open(BotsMatchSetupScreen(loaderFactory: loaderFactory)),
+                  icon: const Icon(Icons.play_arrow, size: 30),
+                  label: const Text('العب الآن · تدريب ضد البوتات'),
                 ),
               ),
-            );
-          },
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _HomeAction(
+                    icon: Icons.sports_esports,
+                    title: 'المباراة',
+                    subtitle: 'إنشاء غرفة أو الانضمام إلى مباراة',
+                    onTap: () => _open(const MatchLoadoutScreen()),
+                  ),
+                  _HomeAction(
+                    icon: Icons.groups,
+                    title: 'الأبطال',
+                    subtitle: 'استعراض الأبطال وحركاتهم',
+                    onTap: () =>
+                        _open(HeroViewerScreen(loaderFactory: loaderFactory)),
+                  ),
+                  _HomeAction(
+                    icon: Icons.gps_fixed,
+                    title: 'ترسانة الأبطال',
+                    subtitle: 'الأسلحة والضربات الخاصة',
+                    onTap: () => _open(const HeroArmoryScreen()),
+                  ),
+                  _HomeAction(
+                    icon: Icons.shield_outlined,
+                    title: 'المعدات',
+                    subtitle: 'تجهيز وتطوير وبيع المعدات',
+                    onTap: () => _open(const EquipmentScreen()),
+                  ),
+                  _HomeAction(
+                    icon: Icons.inventory_2,
+                    title: 'الصناديق',
+                    subtitle: 'افتح صناديق المعدات والأسلحة',
+                    onTap: () => _open(const ChestsScreen()),
+                  ),
+                  if (widget.accountService != null)
+                    _HomeAction(
+                      icon: Icons.account_circle,
+                      title: 'حساب اللاعب',
+                      subtitle: 'الملف الشخصي والرصيد',
+                      onTap: () => _open(PlayerAccountScreen(
+                          accountService: widget.accountService!)),
+                    ),
+                  _HomeAction(
+                    icon: Icons.settings,
+                    title: 'الإعدادات',
+                    subtitle: 'التحكم والصوت والاهتزاز',
+                    onTap: () => _open(const GameSettingsScreen()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'اللعب بلا إعلانات',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFF9CCFB0),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -168,13 +238,13 @@ class _HomeAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 250,
+      width: 190,
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

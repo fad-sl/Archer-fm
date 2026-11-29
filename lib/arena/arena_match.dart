@@ -37,7 +37,11 @@ class ArenaHeroState {
   final String heroId;
   final double spawnX;
   final double spawnY;
-  int get maxHealth => 100 + (level - 1) * 15;
+  int get maxHealth => 100 + (level - 1) * 15 + gearHealth;
+
+  /// Bonuses from equipped permanent gear (equal for bots: zero).
+  int gearHealth = 0;
+  int gearAttack = 0;
 
   static const double respawnDelay = 10.0;
 
@@ -124,6 +128,8 @@ class ArenaMatch {
     this.clock,
     this.matchDuration = const Duration(minutes: 10),
     String localHeroId = 'ranger',
+    int localGearHealth = 0,
+    int localGearAttack = 0,
   }) : catalog = catalog ?? defaultCatalog() {
     if (!_heroIds.contains(localHeroId)) {
       throw ArgumentError.value(localHeroId, 'localHeroId');
@@ -147,6 +153,11 @@ class ArenaMatch {
         spawnY: player.spawnY,
       ));
     }
+
+    localHero
+      ..gearHealth = math.max(0, localGearHealth)
+      ..gearAttack = math.max(0, localGearAttack)
+      ..health = localHero.maxHealth;
 
     for (final camp in map.camps) {
       final ownerId = 'camp:${camp.id}';
@@ -794,7 +805,8 @@ class ArenaMatch {
   /// Cumulative XP required to reach [level] (level 1 = 0).
   static int xpToReach(int level) => 6 * (level - 1) * (level - 1);
 
-  double damageScale(ArenaHeroState hero) => 1 + 0.03 * (hero.level - 1);
+  double damageScale(ArenaHeroState hero) =>
+      1 + 0.03 * (hero.level - 1) + hero.gearAttack / 100;
 
   /// Basic-attack reach. Provisional: identical for every hero until the
   /// owner approves per-weapon ranges.

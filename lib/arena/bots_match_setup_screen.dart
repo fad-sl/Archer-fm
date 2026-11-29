@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../game/inventory/inventory_controller.dart';
 import '../hero/hero_assets.dart';
 import '../hero/hero_catalog.dart';
 import 'arena_match.dart';
@@ -22,13 +23,25 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
   String _heroId = heroCatalog.first.id;
   int _minutes = ArenaMatch.allowedDurationsMinutes.first;
 
-  void _start() {
+  Future<void> _start() async {
+    var gearHealth = 0;
+    var gearAttack = 0;
+    try {
+      final inv = await InventoryController.instance.load();
+      gearHealth = inv.heroGearHealth(_heroId);
+      gearAttack = inv.heroGearAttack(_heroId);
+    } catch (error) {
+      debugPrint('Gear unavailable, starting without bonuses: $error');
+    }
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ArenaScreen(
           loaderFactory: widget.loaderFactory,
           localHeroId: _heroId,
           matchDuration: Duration(minutes: _minutes),
+          gearHealth: gearHealth,
+          gearAttack: gearAttack,
         ),
       ),
     );

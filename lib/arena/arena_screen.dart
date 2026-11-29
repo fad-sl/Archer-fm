@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../game/audio/game_audio.dart';
+import '../game/inventory/chests_screen.dart';
+import '../game/inventory/inventory.dart';
+import '../game/inventory/inventory_controller.dart';
 import '../hero/hero3d.dart';
 import '../hero/hero_assets.dart';
 import '../hero/hero_viewer_screen.dart';
@@ -22,6 +25,8 @@ class ArenaScreen extends StatefulWidget {
     this.loaderFactory,
     this.localHeroId = 'ranger',
     this.matchDuration = const Duration(minutes: 10),
+    this.gearHealth = 0,
+    this.gearAttack = 0,
   });
 
   final HeroLoaderFactory? loaderFactory;
@@ -29,6 +34,10 @@ class ArenaScreen extends StatefulWidget {
   /// Hero chosen before the match; kept for the whole match.
   final String localHeroId;
   final Duration matchDuration;
+
+  /// Bonuses from the local hero's equipped gear.
+  final int gearHealth;
+  final int gearAttack;
 
   @override
   State<ArenaScreen> createState() => _ArenaScreenState();
@@ -67,6 +76,23 @@ class _ArenaScreenState extends State<ArenaScreen>
   double _toastTimer = 0;
   int _lastLocalHealth = -1;
   bool _wasOver = false;
+  MatchReward? _reward;
+  bool _rewardGranted = false;
+
+  /// Credits permanent currency once per match (kept even on a loss).
+  Future<void> _grantReward({required bool won}) async {
+    final match = _match;
+    if (match == null || _rewardGranted) return;
+    _rewardGranted = true;
+    final score = match.scoreOf(match.localHero.ownerId);
+    try {
+      final reward = await InventoryController.instance
+          .mutate((inv) => inv.grantMatchReward(score: score, won: won));
+      if (mounted) setState(() => _reward = reward);
+    } catch (error) {
+      debugPrint('Match reward failed: $error');
+    }
+  }
 
   @override
   void initState() {
@@ -81,6 +107,8 @@ class _ArenaScreenState extends State<ArenaScreen>
         map: map,
         localHeroId: widget.localHeroId,
         matchDuration: widget.matchDuration,
+        localGearHealth: widget.gearHealth,
+        localGearAttack: widget.gearAttack,
       );
       _bots = ArenaBots(match);
       _camera.targetX = match.localHero.x;
@@ -414,6 +442,7 @@ class _ArenaScreenState extends State<ArenaScreen>
     if (match.isOver && !_wasOver) {
       _wasOver = true;
       GameAudio.instance.stopMusic();
+      _grantReward(won: match.winnerId == match.localHero.ownerId);
     }
   }
 
@@ -449,7 +478,11 @@ class _ArenaScreenState extends State<ArenaScreen>
         ),
       ),
     );
-    if (leave == true && mounted) Navigator.of(context).maybePop();
+    if (leave == true && mounted) {
+      // Leaving an active match counts as a loss; earned coins are kept.
+      await _grantReward(won: false);
+      if (mounted) Navigator.of(context).maybePop();
+    }
   }
 
   Widget _buildResult(ArenaMatch match) {
@@ -491,6 +524,19 @@ class _ArenaScreenState extends State<ArenaScreen>
                     ),
                   ),
                 ),
+              const SizedBox(height: 12),
+              if (_reward != null) ...[
+                Text('+${_reward!.coins} 🪙 عملة دائمة',
+                    key: const ValueKey('arena-reward-coins'),
+                    style: const TextStyle(
+                        color: Color(0xFFFFC857), fontWeight: FontWeight.w700)),
+                if (_reward!.chest != null) ...[
+                  const SizedBox(height: 4),
+                  const Text('صندوق الفوز:',
+                      style: TextStyle(color: Colors.white)),
+                  ChestRewardList(reward: _reward!.chest!),
+                ],
+              ],
               const SizedBox(height: 16),
               FilledButton(
                 key: const ValueKey('arena-result-exit'),

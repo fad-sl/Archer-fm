@@ -130,4 +130,15 @@ void main() {
   test('allowed durations follow the plan', () {
     expect(ArenaMatch.allowedDurationsMinutes, [10, 20, 30, 45, 60]);
   });
+
+  test('equipped gear raises the local hero health and damage only',
+      () async {
+    final map = await ArenaMap.load();
+    final match = ArenaMatch(
+        map: map, localGearHealth: 120, localGearAttack: 20);
+    expect(match.localHero.maxHealth, match.heroes[1].maxHealth + 120);
+    expect(match.localHero.health, match.localHero.maxHealth);
+    expect(match.damageScale(match.localHero),
+        closeTo(match.damageScale(match.heroes[1]) + 0.2, 1e-9));
+  });
 }
