@@ -3,6 +3,7 @@ import '../arena/bots_match_setup_screen.dart';
 import '../game/match/match_loadout_screen.dart';
 import '../game/audio/game_audio.dart';
 import '../game/controls/control_layout.dart';
+import '../game/settings/graphics_quality.dart';
 import '../game/feedback/game_feedback_preferences.dart';
 import '../game/match/hero_armory_screen.dart';
 import '../game/auth/player_account_screen.dart';
@@ -410,6 +411,26 @@ class _GameSettingsScreenState extends State<GameSettingsScreen> {
             secondary: const Icon(Icons.volume_up_outlined),
             title: const Text('المؤثرات الصوتية'),
             subtitle: const Text('أصوات الضربات والانفجارات والإصابات'),
+          ),
+          StatefulBuilder(
+            builder: (context, refresh) => ListTile(
+              key: const ValueKey('settings-graphics'),
+              leading: const Icon(Icons.high_quality_outlined),
+              title: const Text('جودة الرسوم'),
+              subtitle: const Text('التلقائي يخفّضها إذا كان الجهاز بطيئاً'),
+              trailing: SegmentedButton<GraphicsQuality>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final q in GraphicsQuality.values)
+                    ButtonSegment(value: q, label: Text(q.nameAr)),
+                ],
+                selected: {GraphicsSettings.quality},
+                onSelectionChanged: (v) async {
+                  await GraphicsSettings.set(v.first);
+                  refresh(() {});
+                },
+              ),
+            ),
           ),
           const ListTile(
             leading: Icon(Icons.screen_rotation),

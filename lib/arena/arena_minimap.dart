@@ -31,7 +31,11 @@ class ArenaMinimap extends StatelessWidget {
           '~' => const Color(0xFF2F6D8E),
           '=' => const Color(0xFFC9A86A),
           'B' || 'b' => const Color(0xFF8B5A2B),
-          '.' => const Color(0xFF4E7F42),
+          '.' => Color(map
+              .biomeAt(col - ArenaMap.halfExtent + 0.5,
+                  ArenaMap.halfExtent - row - 0.5)
+              .ground
+              .$1),
           ':' => const Color(0xFF6D6255),
           _ => const Color(0xFF3A3A3A),
         };

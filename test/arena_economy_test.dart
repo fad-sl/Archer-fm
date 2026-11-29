@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:archer_fm/arena/arena_economy.dart';
@@ -9,7 +11,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   Future<ArenaMatch> newMatch({Map<MonsterType, int>? army}) async =>
-      ArenaMatch(map: await ArenaMap.load(), localArmy: army);
+      ArenaMatch(
+          map: await ArenaMap.load(), localArmy: army, random: math.Random(7));
 
   void step(ArenaMatch m, double seconds) {
     final ticks = (seconds / 0.1).round();
@@ -98,9 +101,16 @@ void main() {
       h.x = -46;
       h.y = -46;
     }
+    // Keep every army out of the way and the capturing hero alive.
+    for (final army in m.playerArmies.values) {
+      for (final u in army.units) {
+        u.applyDamage(u.health);
+      }
+    }
     me
       ..x = mine.x
-      ..y = mine.y;
+      ..y = mine.y
+      ..protectionRemaining = 999;
     step(m, 5);
     rival
       ..x = mine.x

@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../game/audio/game_audio.dart';
 import '../game/controls/control_layout.dart';
+import '../game/settings/graphics_quality.dart';
 import '../game/inventory/chests_screen.dart';
 import '../game/inventory/equipment.dart';
 import '../game/inventory/inventory.dart';
@@ -108,6 +109,7 @@ class _ArenaScreenState extends State<ArenaScreen>
   int _lastLocalHealth = -1;
   bool _wasOver = false;
   bool _shopOpen = false;
+  final AdaptiveQuality _quality = AdaptiveQuality();
   MatchReward? _reward;
   bool _rewardGranted = false;
 
@@ -207,6 +209,7 @@ class _ArenaScreenState extends State<ArenaScreen>
   }
 
   void _onTick(Duration elapsed) {
+    _quality.addFrame((elapsed - _lastTick).inMicroseconds / 1e6);
     final dt = ((elapsed - _lastTick).inMicroseconds / 1e6)
         .clamp(0.0, 0.05)
         .toDouble();
@@ -431,6 +434,7 @@ class _ArenaScreenState extends State<ArenaScreen>
                       camera: _camera,
                       terrain: _terrain,
                       fog: _fogPicture,
+                      lowQuality: _quality.isLow,
                       heroes: _heroes,
                       monsters: _monsters,
                       viewport: viewport,
@@ -960,9 +964,11 @@ class _ArenaScreenState extends State<ArenaScreen>
             color = const Color(0xFF8B5A2B);
             break;
           case '.':
+            final c = map.cellCenter(cell);
+            final ground = map.biomeAt(c.$1, c.$2).ground;
             color = Color.lerp(
-              const Color(0xFF3F6B35),
-              const Color(0xFF6FA05A),
+              Color(ground.$1),
+              Color(ground.$2),
               (z / 1.5).clamp(0.0, 1.0),
             )!;
             break;
@@ -1031,6 +1037,7 @@ class _ArenaPainter extends CustomPainter {
     required this.camera,
     required this.terrain,
     this.fog,
+    this.lowQuality = false,
     required this.heroes,
     required this.monsters,
     required this.viewport,
@@ -1041,6 +1048,9 @@ class _ArenaPainter extends CustomPainter {
   final ArenaCamera camera;
   final ui.Picture? terrain;
   final ui.Picture? fog;
+
+  /// Low quality draws monsters as simple markers (weaker phones).
+  final bool lowQuality;
   final Map<String, Hero3D> heroes;
   final Map<String, Monster3D> monsters;
   final Size viewport;
@@ -1282,6 +1292,25 @@ class _ArenaPainter extends CustomPainter {
     // Monsters.
     for (final unit in [...match.liveMonsters, ...match.dyingMonsters]) {
       final view = monsters[unit.id];
+      if (unit.ownerId != localOwner &&
+          !match.visibleToLocal(unit.positionX, unit.positionY)) {
+        continue;
+      }
+      if (lowQuality) {
+        if (!unit.isAlive) continue;
+        final p = camera.worldToScreen(unit.positionX, unit.positionY, 0, size);
+        drawables.add(_Drawable(p.dy, (canvas) {
+          canvas.drawCircle(p.translate(0, -6), 5,
+              Paint()..color = ownerColors[unit.ownerId] ?? Colors.redAccent);
+          canvas.drawCircle(
+              p.translate(0, -6),
+              5,
+              Paint()
+                ..color = Colors.black54
+                ..style = PaintingStyle.stroke);
+        }));
+        continue;
+      }
       if (view == null || !view.isReady) continue;
       if (unit.ownerId != localOwner &&
           !match.visibleToLocal(unit.positionX, unit.positionY)) {

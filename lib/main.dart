@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'game/audio/game_audio.dart';
 import 'game/controls/control_layout.dart';
+import 'game/settings/graphics_quality.dart';
 import 'game/auth/account_gate.dart';
 import 'game/auth/supabase_account_service.dart';
 import 'hero/hero_assets.dart';
@@ -14,6 +15,7 @@ Future<void> main() async {
   GameAudio.instance = GameAudio();
   await GameAudio.instance.loadPreferences();
   await ControlLayout.load();
+  await GraphicsSettings.load();
   final accountService =
       await SupabaseAccountService.initializeFromEnvironment();
   await SystemChrome.setPreferredOrientations(const [

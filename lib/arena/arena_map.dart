@@ -33,6 +33,25 @@ class ArenaCell {
 }
 
 /// Axis-aligned footprint in world metres: [left, bottom, right, top].
+enum ArenaBiome { forest, desert, snow, volcanic }
+
+extension ArenaBiomeColors on ArenaBiome {
+  String get nameAr => const {
+        ArenaBiome.forest: 'الغابة',
+        ArenaBiome.desert: 'الصحراء',
+        ArenaBiome.snow: 'الثلج',
+        ArenaBiome.volcanic: 'البركان',
+      }[this]!;
+
+  /// Ground colours (low, high) for open grass cells.
+  (int, int) get ground => const {
+        ArenaBiome.forest: (0xFF2F5E2C, 0xFF5E944A),
+        ArenaBiome.desert: (0xFFB8945A, 0xFFDDBF84),
+        ArenaBiome.snow: (0xFFB9C8D3, 0xFFEFF5F8),
+        ArenaBiome.volcanic: (0xFF4A2E2A, 0xFF7A3E2E),
+      }[this]!;
+}
+
 class ArenaRect {
   const ArenaRect(this.left, this.bottom, this.right, this.top);
 
@@ -275,6 +294,15 @@ class ArenaMap {
     // shortcut.
     '~': 2.5,
   };
+
+  /// Plan: biomes include forests, deserts, snow and volcanic areas. They
+  /// are visual only (no terrain gives combat bonuses).
+  ArenaBiome biomeAt(double x, double y) {
+    if (x >= 0 && y >= 0) return ArenaBiome.snow;
+    if (x >= 0) return ArenaBiome.volcanic;
+    if (y >= 0) return ArenaBiome.forest;
+    return ArenaBiome.desert;
+  }
 
   /// Plan: starting crystal HP values, weakest to strongest.
   static const List<double> crystalStartingHealth = [

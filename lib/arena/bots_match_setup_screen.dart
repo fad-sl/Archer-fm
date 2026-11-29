@@ -103,6 +103,27 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
                     ),
                 ],
               ),
+              const SizedBox(height: 12),
+              // Plan: the pre-match screen shows all four heroes and names.
+              Text('اللاعبون في المباراة',
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 6),
+              Wrap(
+                key: const ValueKey('bots-players'),
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final (i, hero) in [
+                    heroCatalog.firstWhere((h) => h.id == _heroId),
+                    ...heroCatalog.where((h) => h.id != _heroId),
+                  ].indexed)
+                    Chip(
+                      avatar: CircleAvatar(backgroundColor: hero.theme.accent),
+                      label: Text(
+                          '${i == 0 ? 'أنت' : 'بوت ${i + 1}'} · ${hero.nameAr}'),
+                    ),
+                ],
+              ),
               const SizedBox(height: 18),
               const Text('مدة المباراة',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
