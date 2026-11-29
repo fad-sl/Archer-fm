@@ -9,6 +9,7 @@ import '../hero/hero_viewer_screen.dart';
 import '../monsters/monster3d.dart';
 import '../monsters/monster_assets.dart';
 import '../monsters/monster_models.dart';
+import 'arena_bots.dart';
 import 'arena_camera.dart';
 import 'arena_map.dart';
 import 'arena_match.dart';
@@ -29,6 +30,9 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
   final Map<String, Hero3D> _heroes = {};
   final Map<String, Monster3D> _monsters = {};
   final Map<String, (double, double)> _lastMonsterPositions = {};
+  ArenaBots? _bots;
+  final Map<String, (double, double)> _lastHeroPositions = {};
+  static const Map<String, int> _ultByHero = {'ranger': 2, 'flame': 4, 'shadow': 1, 'storm': 3};
   final Map<String, double> _monsterDeathTimers = {};
 
   Ticker? _ticker;
@@ -55,6 +59,7 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
     try {
       final map = await ArenaMap.load();
       final match = ArenaMatch(map: map);
+      _bots = ArenaBots(match);
       _camera.targetX = match.localHero.x;
       _camera.targetY = match.localHero.y;
       final terrain = _buildTerrain(map);
@@ -62,6 +67,7 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
         final state = match.heroes[i];
         final hero = Hero3D(state.heroId, height: 90);
         hero.onSound = (_) {};
+        hero.onStrike = (step) => match.attackWithHero(state, step: step);
         hero.load().then((_) {
           if (mounted) setState(() {});
         }).catchError((_) {});
@@ -109,6 +115,7 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
     _attackCooldown = math.max(0, _attackCooldown - dt);
     _attackCooldownReady = _attackCooldown <= 0;
 
+    _bots?.update(dt);
     match.update(Duration(microseconds: (dt * 1e6).round()));
 
     // Hero visual state.
@@ -122,7 +129,12 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
       } else {
         hero.hp = state.health;
       }
-      final moving = state.isAlive && state.path.isNotEmpty;
+      final prev = _lastHeroPositions[state.id];
+      final moving = state.isAlive &&
+          prev != null &&
+          ((state.x - prev.$1).abs() + (state.y - prev.$2).abs()) > 0.002;
+      _lastHeroPositions[state.id] = (state.x, state.y);
+      hero.maxCombo = math.min(state.level, 5);
       hero.update(dt, moving ? Offset(state.facingX, state.facingY) : Offset.zero);
     }
 
@@ -226,12 +238,24 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
 
   void _attack() {
     final match = _match;
-    if (match == null || !_attackCooldownReady) return;
-    final result = match.attackWithHero(match.localHero);
-    _attackCooldown = 0.35;
-    _attackCooldownReady = false;
-    _log.insert(0, result ? 'هجوم' : 'لا هدف');
-    if (_log.length > 8) _log.removeRange(8, _log.length);
+    if (match == null) return;
+    final state = match.localHero;
+    final view = _heroes[state.id];
+    if (view == null || !view.isReady || !state.isAlive) return;
+    view.face(Offset(state.facingX, state.facingY));
+    view.attack();
+  }
+
+  void _ultimate() {
+    final match = _match;
+    if (match == null) return;
+    final state = match.localHero;
+    final view = _heroes[state.id];
+    if (view == null || !view.isReady || !view.canAct) return;
+    if (match.ultimateWithHero(state)) {
+      view.face(Offset(state.facingX, state.facingY));
+      view.ultimate(_ultByHero[state.heroId] ?? 1);
+    }
   }
 
   void _handleMapTap(Offset localPosition, Size size) {
@@ -313,7 +337,7 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              '${map.name} · بلورات P1: $crystals/7 · HP: ${hero.health}',
+              '${map.name} · بلورات P1: $crystals/7 · HP: ${hero.health} · لفل ${hero.level}',
               style: const TextStyle(color: Colors.white, fontSize: 12),
             ),
           ),
@@ -363,6 +387,19 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
                   ),
                 ],
               ),
+              ElevatedButton(
+                onPressed: _ultimate,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF6A3AB2),
+                  foregroundColor: Colors.white,
+                ),
+                child: Text(match.localHero.level < ArenaMatch.ultUnlockLevel
+                    ? 'قدرة (لفل ${ArenaMatch.ultUnlockLevel})'
+                    : (match.localHero.ultCooldown > 0
+                        ? '${match.localHero.ultCooldown.ceil()}'
+                        : 'قدرة')),
+              ),
+              const SizedBox(height: 6),
               ElevatedButton(
                 onPressed: _attack,
                 style: ElevatedButton.styleFrom(
