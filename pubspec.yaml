@@ -45,3 +45,4 @@ flutter:
     - assets/monsters/legacy/
     - assets/audio/flame/
     - assets/audio/music/
+    - config/match-combat.example.json

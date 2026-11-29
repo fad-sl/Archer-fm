@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'lan_play_screen.dart';
 import 'match_target_selector.dart';
 import 'match_result_panel.dart';
 
@@ -263,7 +265,31 @@ class _MatchLoadoutScreenState extends State<MatchLoadoutScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-      appBar: AppBar(title: const Text('تجهيز المباراة'), centerTitle: true),
+      appBar: AppBar(
+        title: const Text('تجهيز المباراة'),
+        centerTitle: true,
+        actions: [
+          if (!kIsWeb)
+            TextButton.icon(
+              key: const ValueKey('open-lan-play'),
+              onPressed: _busy || _room != null
+                  ? null
+                  : () async {
+                      final url = await Navigator.of(context).push<String>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              LanPlayScreen(hostName: _hero.nameAr),
+                        ),
+                      );
+                      if (url != null && mounted) {
+                        setState(() => _url.text = url);
+                      }
+                    },
+              icon: const Icon(Icons.wifi_tethering),
+              label: const Text('Hotspot'),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => Center(
