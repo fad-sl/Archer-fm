@@ -331,6 +331,9 @@ class ArenaMatch {
           !playerArmies.containsKey(unit.ownerId) ||
           _withinEngagement(unit, target),
       canActFor: (unit) => !_isDisabled(unit.id),
+      // Plan: water slows monsters too.
+      movementSpeedMultiplierFor: (unit) =>
+          map.speedFactorAt(unit.positionX, unit.positionY),
     );
     _runtime = MonsterMatchRuntime(armies: armies, combatLoop: _combatLoop);
     // Players start beside their own castle, which is already explored.
@@ -539,7 +542,11 @@ class ArenaMatch {
         final dx = tx - unit.positionX, dy = ty - unit.positionY;
         final dist = math.sqrt(dx * dx + dy * dy);
         if (dist < 0.6) continue;
-        final step = math.min(dist, unit.stats.moveSpeed * seconds);
+        final step = math.min(
+            dist,
+            unit.stats.moveSpeed *
+                seconds *
+                map.speedFactorAt(unit.positionX, unit.positionY));
         final nx = unit.positionX + dx / dist * step;
         final ny = unit.positionY + dy / dist * step;
         if (map.walkableAt(nx, ny)) {
@@ -566,7 +573,11 @@ class ArenaMatch {
     for (var attempt = 0; attempt < 30; attempt++) {
       final x = (_random.nextDouble() * 2 - 1) * 40;
       final y = (_random.nextDouble() * 2 - 1) * 40;
-      if (!map.walkableAt(x, y) || !_clearOfMines(x, y)) continue;
+      if (!map.walkableAt(x, y) ||
+          map.isWaterAt(x, y) ||
+          !_clearOfMines(x, y)) {
+        continue;
+      }
       final tooCloseToCastle = map.players.any((p) {
         final dx = p.castle.centerX - x, dy = p.castle.centerY - y;
         return dx * dx + dy * dy < 12 * 12;
@@ -1145,7 +1156,8 @@ class ArenaMatch {
   void _updateHeroPaths(double seconds) {
     for (final hero in heroes) {
       if (!hero.isAlive || _isDisabled(hero.id)) continue;
-      final distance = heroMoveSpeed * seconds;
+      final distance =
+          heroMoveSpeed * seconds * map.speedFactorAt(hero.x, hero.y);
       if (hero.path.isNotEmpty) {
         _advanceAlongPath(hero, distance);
       }
@@ -1209,7 +1221,7 @@ class ArenaMatch {
     final length = math.sqrt(dx * dx + dy * dy);
     if (!length.isFinite || length < 0.001) return false;
     final seconds = elapsed.inMicroseconds / 1e6;
-    final step = heroMoveSpeed * seconds;
+    final step = heroMoveSpeed * seconds * map.speedFactorAt(hero.x, hero.y);
     final ux = dx / length;
     final uy = dy / length;
     hero.clearPath();

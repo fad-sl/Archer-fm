@@ -263,14 +263,29 @@ class ArenaMap {
   static const double cellSize = 1;
   static const double halfExtent = 48;
 
-  static const Set<String> walkableChars = {'=', 'B', 'b', '.', ':'};
+  /// Plan: water affects movement speed instead of blocking it.
+  static const Set<String> walkableChars = {'=', 'B', 'b', '.', ':', '~'};
   static const Map<String, double> movementCosts = {
     '=': 1.0,
     'B': 1.0,
     'b': 1.0,
     '.': 1.25,
     ':': 1.6,
+    // Wading is slow, so routes prefer bridges unless the river is a real
+    // shortcut.
+    '~': 2.5,
   };
+
+  /// Movement speed multiplier while standing in water.
+  static const double waterSpeedFactor = 0.5;
+
+  bool isWaterAt(double x, double y) {
+    final cell = worldToCell(x, y);
+    return insideCell(cell) && charAt(cell.col, cell.row) == '~';
+  }
+
+  double speedFactorAt(double x, double y) =>
+      isWaterAt(x, y) ? waterSpeedFactor : 1.0;
   static const Set<String> shotBlockingChars = {'#', 'R', 'C', 'T'};
 
   final String name;

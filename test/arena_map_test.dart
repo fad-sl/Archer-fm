@@ -48,11 +48,15 @@ void main() {
     }
   });
 
-  test('water and authored obstacles are not walkable', () {
+  test('water slows movement; authored obstacles are not walkable', () {
     final waterRow = map.grid.indexWhere((row) => row.contains('~'));
     final waterCol = map.grid[waterRow].indexOf('~');
     final waterCell = ArenaCell(waterCol, waterRow);
-    expect(map.walkableCell(waterCell), isFalse);
+    expect(map.walkableCell(waterCell), isTrue);
+    final c = map.cellCenter(waterCell);
+    expect(map.speedFactorAt(c.$1, c.$2), ArenaMap.waterSpeedFactor);
+    expect(map.movementCost(waterCell),
+        greaterThan(ArenaMap.movementCosts['.']!));
     for (final wall in map.walls) {
       final cell = map.worldToCell(wall.rect.centerX, wall.rect.centerY);
       expect(map.walkableCell(cell), isFalse,
