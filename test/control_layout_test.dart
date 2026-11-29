@@ -58,4 +58,15 @@ void main() {
     expect(attack.dx, lessThan(844 / 2));
     await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets('shop buys a monster with match resources', (tester) async {
+    await pumpArena(tester);
+    await tester.tap(find.byKey(const ValueKey('arena-shop')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('buy-werewolf')));
+    await tester.pump();
+    expect(find.textContaining('انضم'), findsOneWidget);
+    expect(find.textContaining('الجيش 21'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+  });
 }

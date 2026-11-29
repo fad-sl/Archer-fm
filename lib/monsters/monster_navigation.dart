@@ -106,6 +106,8 @@ class MonsterPathfinder {
   MonsterPathfinder({
     this.maxExpandedNodes = 12000,
     this.waypointTolerance = 0.3,
+    this.minCallsBetweenReplans = 0,
+    this.failureBackoffCalls = 0,
   }) {
     if (maxExpandedNodes <= 0 ||
         !waypointTolerance.isFinite ||
@@ -116,7 +118,17 @@ class MonsterPathfinder {
 
   final int maxExpandedNodes;
   final double waypointTolerance;
+
+  /// When a chased target merely moves, keep the cached route for at least
+  /// this many calls before replanning (0 = replan immediately). Map changes
+  /// and leaving the route still replan at once.
+  final int minCallsBetweenReplans;
+
+  /// After an unreachable goal, wait this many calls before searching again
+  /// for the same target cell (0 = retry every call).
+  final int failureBackoffCalls;
   final Map<String, _CachedMonsterPath> _routes = {};
+  final Map<String, (MonsterGridCell, int, int)> _failures = {};
 
   int get cachedRouteCount => _routes.length;
 
@@ -168,7 +180,9 @@ class MonsterPathfinder {
     while (open.isNotEmpty && expanded < maxExpandedNodes) {
       final current = open.removeFirst();
       final bestKnown = scores[current.cell];
-      if (bestKnown == null || current.cost > bestKnown || !closed.add(current.cell)) {
+      if (bestKnown == null ||
+          current.cost > bestKnown ||
+          !closed.add(current.cell)) {
         continue;
       }
       expanded++;
@@ -193,15 +207,15 @@ class MonsterPathfinder {
           cell: next,
           cost: tentative,
           estimate: _heuristic(
-                next,
-                goal,
-                grid.cellSize,
-                grid.originX,
-                grid.originY,
-                goalX,
-                goalY,
-                goalRange,
-              ),
+            next,
+            goal,
+            grid.cellSize,
+            grid.originX,
+            grid.originY,
+            goalX,
+            goalY,
+            goalRange,
+          ),
           sequence: sequence++,
         ));
       }
@@ -240,12 +254,25 @@ class MonsterPathfinder {
     final deviated = route != null &&
         startCell != route.lastObservedCell &&
         !route.path.contains(startCell);
-    if (route == null ||
-        route.targetCell != targetCell ||
+    route?.callsSincePlan++;
+    final mustReplan = route == null ||
         route.gridRevision != grid.revision ||
         route.goalRange != goalRange ||
-        targetMoved ||
-        deviated) {
+        deviated;
+    final targetChanged =
+        route != null && (route.targetCell != targetCell || targetMoved);
+    final throttled = !mustReplan &&
+        targetChanged &&
+        route.callsSincePlan < minCallsBetweenReplans;
+    if (!throttled && (mustReplan || targetChanged)) {
+      final failure = _failures[unit.id];
+      if (failure != null &&
+          failure.$1 == targetCell &&
+          failure.$2 == grid.revision &&
+          failure.$3 > 0) {
+        _failures[unit.id] = (failure.$1, failure.$2, failure.$3 - 1);
+        return null;
+      }
       final path = findPath(
         grid: grid,
         startX: unit.positionX,
@@ -256,8 +283,12 @@ class MonsterPathfinder {
       );
       if (path == null) {
         _routes.remove(unit.id);
+        if (failureBackoffCalls > 0) {
+          _failures[unit.id] = (targetCell, grid.revision, failureBackoffCalls);
+        }
         return null;
       }
+      _failures.remove(unit.id);
       route = _CachedMonsterPath(
         path: path.length > 1 ? path.sublist(1) : const [],
         targetCell: targetCell,
@@ -275,15 +306,16 @@ class MonsterPathfinder {
         route.nextIndex = routeCellIndex + 1;
       }
     }
+    final activeRoute = route;
 
     final tolerance = grid.cellSize * waypointTolerance;
-    while (route.nextIndex < route.path.length) {
-      final point = grid.cellCenter(route.path[route.nextIndex]);
+    while (activeRoute.nextIndex < activeRoute.path.length) {
+      final point = grid.cellCenter(activeRoute.path[activeRoute.nextIndex]);
       if (_distanceSquared(unit.positionX, unit.positionY, point.$1, point.$2) >
           tolerance * tolerance) {
         return point;
       }
-      route.nextIndex++;
+      activeRoute.nextIndex++;
     }
 
     // The unit has reached the final cell. A direct final approach is safe:
@@ -291,9 +323,15 @@ class MonsterPathfinder {
     return (targetX, targetY);
   }
 
-  void release(String unitId) => _routes.remove(unitId);
+  void release(String unitId) {
+    _routes.remove(unitId);
+    _failures.remove(unitId);
+  }
 
-  void clear() => _routes.clear();
+  void clear() {
+    _routes.clear();
+    _failures.clear();
+  }
 
   static List<MonsterGridCell> _reconstruct(
     Map<MonsterGridCell, MonsterGridCell> cameFrom,
@@ -333,7 +371,9 @@ class MonsterPathfinder {
     final worldDistance = math.sqrt(
       _distanceSquared(center.$1, center.$2, goalX, goalY),
     );
-    return math.max(0, math.min(cellDistance, worldDistance) - goalRange).toDouble();
+    return math
+        .max(0, math.min(cellDistance, worldDistance) - goalRange)
+        .toDouble();
   }
 
   static double _distanceSquared(double x1, double y1, double x2, double y2) {
@@ -362,6 +402,7 @@ class _CachedMonsterPath {
   final double goalRange;
   MonsterGridCell lastObservedCell;
   int nextIndex = 0;
+  int callsSincePlan = 0;
 }
 
 class _PathNode {

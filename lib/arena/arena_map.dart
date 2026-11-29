@@ -685,6 +685,27 @@ class ArenaMap {
     return cell;
   }
 
+  /// True when every cell under [rect] is open ground.
+  bool canPlace(ArenaRect rect) {
+    for (final cell in footprintCells(rect)) {
+      if (!insideCell(cell) || grid[cell.row][cell.col] != '.') return false;
+    }
+    return true;
+  }
+
+  /// Adds a rebuilt crystal and blocks its footprint ('K').
+  bool addCrystal(ArenaCrystal crystal) {
+    if (crystalById(crystal.id) != null || !canPlace(crystal.footprint)) {
+      return false;
+    }
+    crystals.add(crystal);
+    for (final cell in footprintCells(crystal.footprint)) {
+      grid[cell.row][cell.col] = 'K';
+    }
+    _revision++;
+    return true;
+  }
+
   /// Opens a destroyed crystal's footprint. Returns true if the grid changed.
   bool destroyCrystal(String id) {
     final crystal = crystalById(id);

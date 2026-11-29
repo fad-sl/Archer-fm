@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../game/inventory/inventory_controller.dart';
 import '../hero/hero_assets.dart';
+import '../monsters/monster_models.dart';
+import 'arena_economy.dart';
 import '../hero/hero_catalog.dart';
 import 'arena_match.dart';
 import 'arena_screen.dart';
@@ -22,6 +24,16 @@ class BotsMatchSetupScreen extends StatefulWidget {
 class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
   String _heroId = heroCatalog.first.id;
   int _minutes = ArenaMatch.allowedDurationsMinutes.first;
+  final Map<MonsterType, int> _army = Map.of(ArenaBalance.defaultArmy);
+
+  int get _armyTotal => _army.values.fold(0, (a, b) => a + b);
+
+  void _changeArmy(MonsterType type, int delta) {
+    final next = (_army[type] ?? 0) + delta;
+    if (next < 0) return;
+    if (delta > 0 && _armyTotal >= ArenaBalance.startingArmySize) return;
+    setState(() => _army[type] = next);
+  }
 
   Future<void> _start() async {
     var gearHealth = 0;
@@ -42,6 +54,7 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
           matchDuration: Duration(minutes: _minutes),
           gearHealth: gearHealth,
           gearAttack: gearAttack,
+          army: Map.of(_army),
         ),
       ),
     );
@@ -91,6 +104,33 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
                     ),
                 ],
               ),
+              const SizedBox(height: 18),
+              Text(
+                  'الجيش المجاني ($_armyTotal / ${ArenaBalance.startingArmySize})',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w700)),
+              for (final type in MonsterType.values)
+                Row(
+                  children: [
+                    Expanded(child: Text(ArenaScreen.monsterNamesAr[type]!)),
+                    IconButton(
+                      key: ValueKey('army-minus-${type.name}'),
+                      onPressed: () => _changeArmy(type, -1),
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                    SizedBox(
+                      width: 28,
+                      child: Text('${_army[type] ?? 0}',
+                          key: ValueKey('army-count-${type.name}'),
+                          textAlign: TextAlign.center),
+                    ),
+                    IconButton(
+                      key: ValueKey('army-plus-${type.name}'),
+                      onPressed: () => _changeArmy(type, 1),
+                      icon: const Icon(Icons.add_circle_outline),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 12),
               const Text(
                 'الفوز: آخر لاعب يملك بلورات، أو صاحب أعلى نقاط عند انتهاء الوقت '
@@ -100,7 +140,8 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
               const SizedBox(height: 20),
               FilledButton.icon(
                 key: const ValueKey('bots-start'),
-                onPressed: _start,
+                onPressed:
+                    _armyTotal == ArenaBalance.startingArmySize ? _start : null,
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('ابدأ المباراة'),
               ),

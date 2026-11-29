@@ -116,6 +116,10 @@ void main() {
 
   test('destroying an enemy crystal with an attack scores points', () async {
     final match = await newMatch();
+    for (final unit in match.playerArmies['P2']!.units) {
+      unit.applyDamage(unit.health);
+    }
+    match.update(const Duration(milliseconds: 50));
     final hero = match.localHero;
     final target =
         match.map.crystals.firstWhere((c) => c.ownerId == 'P2');

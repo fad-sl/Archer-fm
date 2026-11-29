@@ -7,9 +7,11 @@ import '../monsters/monster_external_entity_adapter.dart';
 import '../monsters/monster_match_combat_loop.dart';
 import '../monsters/monster_match_runtime.dart';
 import '../monsters/monster_models.dart';
+import '../monsters/monster_navigation.dart';
 import '../monsters/monster_projectile_manager.dart';
 import '../monsters/monster_projectiles.dart';
 import '../monsters/monster_ranged_attack_handler.dart';
+import 'arena_economy.dart';
 import 'arena_map.dart';
 import 'arena_navigation.dart';
 
@@ -42,6 +44,12 @@ class ArenaHeroState {
   /// Bonuses from equipped permanent gear (equal for bots: zero).
   int gearHealth = 0;
   int gearAttack = 0;
+
+  /// Fractional damage-over-time carried between ticks.
+  double pendingDamage = 0;
+
+  /// Ability energy (plan: abilities consume energy; basic attacks do not).
+  double energy = 100;
 
   static const double respawnDelay = 10.0;
 
@@ -130,7 +138,18 @@ class ArenaMatch {
     String localHeroId = 'ranger',
     int localGearHealth = 0,
     int localGearAttack = 0,
+    Map<MonsterType, int>? localArmy,
+    int localCarryBonus = 0,
+    Map<MonsterType, int> localMonsterLevels = const {},
   }) : catalog = catalog ?? defaultCatalog() {
+    final army = localArmy ?? ArenaBalance.defaultArmy;
+    final armySize = army.values.fold<int>(0, (a, b) => a + b);
+    if (armySize != ArenaBalance.startingArmySize ||
+        army.values.any((c) => c < 0)) {
+      throw ArgumentError.value(
+          localArmy, 'localArmy', 'The free starting army is exactly 20.');
+    }
+    _localMonsterLevels = Map.of(localMonsterLevels);
     if (!_heroIds.contains(localHeroId)) {
       throw ArgumentError.value(localHeroId, 'localHeroId');
     }
@@ -142,6 +161,9 @@ class ArenaMatch {
     for (var i = 0; i < map.players.length; i++) {
       final player = map.players[i];
       scores[player.id] = 0;
+      resources[player.id] = ArenaBalance.startingResources;
+      carryCapacity[player.id] = ArenaBalance.baseCarryCapacity +
+          (i == 0 ? math.max(0, localCarryBonus) : 0);
       heroes.add(ArenaHeroState(
         id: 'hero:${player.id}',
         ownerId: player.id,
@@ -154,6 +176,9 @@ class ArenaMatch {
       ));
     }
 
+    for (final h in heroes) {
+      _heroByOwner[h.ownerId] = h;
+    }
     localHero
       ..gearHealth = math.max(0, localGearHealth)
       ..gearAttack = math.max(0, localGearAttack)
@@ -199,6 +224,7 @@ class ArenaMatch {
           final died = hero.applyDamage(amount);
           if (died) {
             hero.respawnRemaining = heroRespawnSeconds;
+            _onHeroDeath(hero);
             addEvent(
                 'سقط ${hero.ownerId}. إعادة الظهور بعد ${heroRespawnSeconds.toInt()} ث');
           }
@@ -208,24 +234,56 @@ class ArenaMatch {
     }
 
     for (final crystal in map.crystals) {
-      _externalEntities.add(MonsterExternalEntityAdapter(
-        id: 'crystal:${crystal.id}',
-        ownerId: crystal.ownerId,
-        kind: MonsterTargetKind.crystal,
-        isAlive: crystal.isAlive,
-        positionX: crystal.x,
-        positionY: crystal.y,
-        isAliveNow: () => crystal.isAlive,
-        applyDamage: (amount) {
-          final destroyed = crystal.applyDamage(amount);
-          if (destroyed) _onCrystalDestroyed(crystal);
-          return destroyed;
-        },
-      ));
+      _registerCrystal(crystal);
+      _originalCrystalHealth
+          .putIfAbsent(crystal.ownerId, () => [])
+          .add(crystal.maxHealth);
+    }
+    for (final list in _originalCrystalHealth.values) {
+      list.sort();
     }
 
     for (final point in map.controlPoints) {
       controlPoints.add(ArenaControlPointState(point));
+      mines.add(ArenaMine(
+        id: point.id,
+        x: point.x,
+        y: point.y,
+        size: point.id == 'CentralAltar' ? MineSize.large : MineSize.medium,
+      ));
+    }
+    // Small mines between each castle and the centre.
+    for (final (i, pos) in const [
+      (0.0, -22.0),
+      (22.0, 0.0),
+      (0.0, 22.0),
+      (-22.0, 0.0)
+    ].indexed) {
+      final cell = map.nearestWalkable(map.worldToCell(pos.$1, pos.$2));
+      final c = map.cellCenter(cell);
+      mines.add(ArenaMine(
+          id: 'SmallMine${i + 1}', x: c.$1, y: c.$2, size: MineSize.small));
+    }
+
+    // Plan: each player starts with a free army of 20 beside the castle.
+    for (var i = 0; i < map.players.length; i++) {
+      final player = map.players[i];
+      final playerArmy = MonsterArmy.fromUnits(
+        ownerId: player.id,
+        idPrefix: 'army:${player.id}',
+        catalog: this.catalog,
+        units: const [],
+        castleX: player.castle.centerX,
+        castleY: player.castle.centerY,
+      );
+      playerArmies[player.id] = playerArmy;
+      armies.add(playerArmy);
+      final composition = i == 0 ? army : ArenaBalance.defaultArmy;
+      for (final entry in composition.entries) {
+        for (var n = 0; n < entry.value; n++) {
+          _spawnArmyUnit(player.id, entry.key);
+        }
+      }
     }
 
     final projectiles = MonsterProjectileManager(maxActiveProjectiles: 96);
@@ -239,6 +297,19 @@ class ArenaMatch {
       projectileSpeed: 18,
       projectileId: (source) => '${source.id}-projectile-${_projectileSeq++}',
       navigationGrid: _grid,
+      // Many armies chase moving targets: replan at most every ~10 ticks and
+      // back off from unreachable goals instead of searching every frame.
+      pathfinder: MonsterPathfinder(
+        maxExpandedNodes: 4000,
+        minCallsBetweenReplans: 10,
+        failureBackoffCalls: 20,
+      ),
+      // Player armies engage enemies within reach and otherwise follow
+      // their hero; neutral camps keep their own leash behaviour.
+      targetFilter: (unit, target) =>
+          !playerArmies.containsKey(unit.ownerId) ||
+          _withinEngagement(unit, target),
+      canActFor: (unit) => !_isDisabled(unit.id),
     );
     _runtime = MonsterMatchRuntime(armies: armies, combatLoop: _combatLoop);
   }
@@ -260,6 +331,363 @@ class ArenaMatch {
   final List<ArenaHeroState> heroes = [];
   final List<ArenaCampState> camps = [];
   final List<ArenaControlPointState> controlPoints = [];
+
+  // ---- Plan economy: armies, resources, mines, rebuilding ----
+  final Map<String, MonsterArmy> playerArmies = {};
+  final Map<String, int> resources = {};
+  final Map<String, int> carryCapacity = {};
+  final Map<String, int> _carryUpgrades = {};
+  final Map<String, int> _rebuilds = {};
+  final Map<String, List<double>> _originalCrystalHealth = {};
+  final List<ArenaMine> mines = [];
+  final List<ResourcePile> piles = [];
+  int _pileSeq = 0;
+  int _spawnSeq = 0;
+  Map<MonsterType, int> _localMonsterLevels = const {};
+
+  int resourcesOf(String ownerId) => resources[ownerId] ?? 0;
+  int capacityOf(String ownerId) =>
+      carryCapacity[ownerId] ?? ArenaBalance.baseCarryCapacity;
+
+  /// Adds resources up to the carry capacity; returns the amount kept.
+  int addResources(String ownerId, int amount) {
+    if (amount <= 0 || !resources.containsKey(ownerId)) return 0;
+    final room = capacityOf(ownerId) - resourcesOf(ownerId);
+    final kept = math.min(room, amount);
+    if (kept > 0) resources[ownerId] = resourcesOf(ownerId) + kept;
+    return math.max(0, kept);
+  }
+
+  bool _spend(String ownerId, int cost) {
+    if (isOver || resourcesOf(ownerId) < cost) return false;
+    resources[ownerId] = resourcesOf(ownerId) - cost;
+    return true;
+  }
+
+  /// Permanent monster levels apply only to the local player's army.
+  MonsterStats armyStats(String ownerId, MonsterType type) {
+    final base = catalog[type].baseStats;
+    final level = ownerId == localHero.ownerId
+        ? (_localMonsterLevels[type] ?? 1).clamp(1, 40)
+        : 1;
+    if (level <= 1) return base;
+    final g = 1 + 0.03 * (level - 1);
+    final s = 1 + 0.01 * (level - 1);
+    return MonsterStats(
+      maxHealth: base.maxHealth * g,
+      damage: base.damage * g,
+      moveSpeed: base.moveSpeed * s,
+      attackRange: base.attackRange,
+      attackCooldown: base.attackCooldown,
+      purchaseCost: base.purchaseCost,
+    );
+  }
+
+  MonsterUnit _spawnArmyUnit(String ownerId, MonsterType type) {
+    final player = map.players.firstWhere((p) => p.id == ownerId);
+    final n = _spawnSeq++;
+    final angle = n * 2.399963; // golden angle spreads units evenly
+    final radius = 6.0 + (n % 5) * 0.9;
+    final cell = map.nearestWalkable(map.worldToCell(
+      player.castle.centerX + math.cos(angle) * radius,
+      player.castle.centerY + math.sin(angle) * radius,
+    ));
+    final c = map.cellCenter(cell);
+    final unit = playerArmies[ownerId]!.addUnit(type,
+        positionX: c.$1, positionY: c.$2, stats: armyStats(ownerId, type));
+    unit.order = MonsterOrder.auto;
+    return unit;
+  }
+
+  int monsterPrice(MonsterType type) => catalog[type].baseStats.purchaseCost;
+
+  /// Plan: all four types purchasable from the start; spawn beside the castle.
+  bool buyMonster(String ownerId, MonsterType type) {
+    if (!playerArmies.containsKey(ownerId)) return false;
+    if (!_spend(ownerId, monsterPrice(type))) return false;
+    _spawnArmyUnit(ownerId, type);
+    return true;
+  }
+
+  int carryUpgradeCost(String ownerId) =>
+      ArenaBalance.carryUpgradeCost(_carryUpgrades[ownerId] ?? 0);
+
+  bool upgradeCarryCapacity(String ownerId) {
+    if (!_spend(ownerId, carryUpgradeCost(ownerId))) return false;
+    _carryUpgrades[ownerId] = (_carryUpgrades[ownerId] ?? 0) + 1;
+    carryCapacity[ownerId] =
+        capacityOf(ownerId) + ArenaBalance.carryUpgradeStep;
+    return true;
+  }
+
+  int rebuildCost(String ownerId) =>
+      ArenaBalance.rebuildCost(_rebuilds[ownerId] ?? 0);
+
+  bool canRebuild(String ownerId) =>
+      aliveCrystalsCount(ownerId) < ArenaBalance.maxCrystals &&
+      resourcesOf(ownerId) >= rebuildCost(ownerId);
+
+  bool _clearOfMines(double x, double y) => mines.every((m) =>
+      (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) >
+      (m.radius + 1.5) * (m.radius + 1.5));
+
+  /// Plan: rebuild anywhere in own territory if clear of obstacles and mines;
+  /// immediate after payment, allowed during combat. With no position the
+  /// first free spot (original crystal sites first) is used.
+  ArenaCrystal? rebuildCrystal(String ownerId, {double? x, double? y}) {
+    if (!canRebuild(ownerId)) return null;
+    final player = map.players.firstWhere((p) => p.id == ownerId);
+    final candidates = <(double, double)>[
+      if (x != null && y != null) (x, y),
+      if (x == null)
+        for (final c in map.crystalsOf(ownerId).where((c) => !c.isAlive))
+          (c.x, c.y),
+      if (x == null)
+        for (var r = 6.0; r <= ArenaBalance.territoryRadius; r += 2)
+          for (var a = 0; a < 16; a++)
+            (
+              player.castle.centerX + math.cos(a * math.pi / 8) * r,
+              player.castle.centerY + math.sin(a * math.pi / 8) * r
+            ),
+    ];
+    for (final (cx, cy) in candidates) {
+      final dx = cx - player.castle.centerX, dy = cy - player.castle.centerY;
+      if (dx * dx + dy * dy >
+          ArenaBalance.territoryRadius * ArenaBalance.territoryRadius) {
+        continue;
+      }
+      if (!_clearOfMines(cx, cy)) continue;
+      final rx = cx.roundToDouble(), ry = cy.roundToDouble();
+      final rect = ArenaRect(rx - 1, ry - 1, rx + 1, ry + 1);
+      if (!map.canPlace(rect)) continue;
+      final n = _rebuilds[ownerId] ?? 0;
+      final hpList = _originalCrystalHealth[ownerId] ?? const [1500.0];
+      final crystal = ArenaCrystal(
+        id: '$ownerId-R${n + 1}',
+        ownerId: ownerId,
+        tier: 'rebuilt',
+        x: rx,
+        y: ry,
+        footprint: rect,
+        maxHealth: hpList[n % hpList.length],
+      );
+      if (!map.addCrystal(crystal)) continue;
+      _spend(ownerId, rebuildCost(ownerId));
+      _rebuilds[ownerId] = n + 1;
+      _registerCrystal(crystal);
+      _fallenCastles.remove(ownerId);
+      addEvent('أعاد $ownerId بناء بلورة');
+      return crystal;
+    }
+    return null;
+  }
+
+  /// Army units engage targets near themselves or near their own hero.
+  static const double engagementRadius = 14;
+
+  bool _withinEngagement(MonsterUnit unit, MonsterTarget target) {
+    // Camp anchors only mark neutral camps; they cannot be damaged.
+    if (target.id.startsWith('camp-anchor:')) return false;
+    double d2(double ax, double ay) =>
+        (ax - target.x) * (ax - target.x) + (ay - target.y) * (ay - target.y);
+    const r2 = engagementRadius * engagementRadius;
+    if (d2(unit.positionX, unit.positionY) <= r2) return true;
+    final hero = _heroByOwner[unit.ownerId];
+    return hero != null && hero.isAlive && d2(hero.x, hero.y) <= r2;
+  }
+
+  final Map<String, ArenaHeroState> _heroByOwner = {};
+
+  /// Idle army units walk with their hero (plan: groups move together).
+  void _armiesFollowHeroes(double seconds) {
+    for (final entry in playerArmies.entries) {
+      final hero = _heroByOwner[entry.key];
+      if (hero == null || !hero.isAlive) continue;
+      var i = 0;
+      for (final unit in entry.value.units) {
+        i++;
+        if (!unit.isAlive || unit.targetId != null || _isDisabled(unit.id)) {
+          continue;
+        }
+        final angle = i * 2.399963;
+        final ring = 2.5 + (i % 4) * 0.8;
+        final tx = hero.x + math.cos(angle) * ring;
+        final ty = hero.y + math.sin(angle) * ring;
+        final dx = tx - unit.positionX, dy = ty - unit.positionY;
+        final dist = math.sqrt(dx * dx + dy * dy);
+        if (dist < 0.6) continue;
+        final step = math.min(dist, unit.stats.moveSpeed * seconds);
+        final nx = unit.positionX + dx / dist * step;
+        final ny = unit.positionY + dy / dist * step;
+        if (map.walkableAt(nx, ny)) {
+          unit.positionX = nx;
+          unit.positionY = ny;
+        } else if (map.walkableAt(nx, unit.positionY)) {
+          unit.positionX = nx;
+        } else if (map.walkableAt(unit.positionX, ny)) {
+          unit.positionY = ny;
+        }
+      }
+    }
+  }
+
+  // ---- Status effects (burn/poison stack; freeze/stun disable) ----
+  final Map<String, List<StatusEffect>> statusEffects = {};
+
+  bool _isDisabled(String id) =>
+      statusEffects[id]?.any((e) => e.disables && e.remaining > 0) ?? false;
+
+  bool isHeroDisabled(ArenaHeroState hero) => _isDisabled(hero.id);
+
+  void _updateStatusEffects(double seconds) {
+    if (statusEffects.isEmpty) return;
+    final units = {for (final u in _runtime.liveUnits) u.id: u};
+    final heroesById = {for (final h in heroes) h.id: h};
+    statusEffects.removeWhere((id, effects) {
+      final unit = units[id];
+      final hero = heroesById[id];
+      if ((unit == null || !unit.isAlive) && (hero == null || !hero.isAlive)) {
+        return true;
+      }
+      for (final e in effects) {
+        final dt = math.min(seconds, e.remaining);
+        e.remaining -= seconds;
+        if (e.damagePerSecond <= 0 || dt <= 0) continue;
+        final dmg = e.damagePerSecond * dt;
+        if (unit != null && unit.isAlive) {
+          if (unit.applyDamage(dmg)) {
+            final killer = _heroByOwner[e.sourceOwnerId];
+            if (killer != null) {
+              grantXp(killer, _xpForMonster(unit));
+              _addScore(killer.ownerId, scoreMonsterKill);
+              addResources(killer.ownerId,
+                  ArenaBalance.monsterKillResources(unit.stats));
+            }
+          }
+        } else if (hero != null && hero.isAlive) {
+          hero.pendingDamage += dmg;
+          if (hero.pendingDamage >= 1) {
+            final whole = hero.pendingDamage.floorToDouble();
+            hero.pendingDamage -= whole;
+            if (hero.applyDamage(whole)) {
+              _onHeroDeath(hero, killerOwnerId: e.sourceOwnerId);
+              _addScore(e.sourceOwnerId, scoreHeroKill);
+            }
+          }
+        }
+      }
+      // Disabled monsters cannot attack while frozen/stunned.
+      if (unit != null && effects.any((e) => e.disables && e.remaining > 0)) {
+        unit.lastAttackAt = _now;
+      }
+      effects.removeWhere((e) => e.remaining <= 0);
+      return effects.isEmpty;
+    });
+  }
+
+  void applyStatus(String targetId, StatusEffect effect) {
+    statusEffects.putIfAbsent(targetId, () => []).add(effect);
+  }
+
+  void _registerCrystal(ArenaCrystal crystal) {
+    _externalEntities.add(MonsterExternalEntityAdapter(
+      id: 'crystal:${crystal.id}',
+      ownerId: crystal.ownerId,
+      kind: MonsterTargetKind.crystal,
+      isAlive: crystal.isAlive,
+      positionX: crystal.x,
+      positionY: crystal.y,
+      isAliveNow: () => crystal.isAlive,
+      applyDamage: (amount) {
+        final destroyed = crystal.applyDamage(amount);
+        if (destroyed) _onCrystalDestroyed(crystal);
+        return destroyed;
+      },
+    ));
+  }
+
+  /// Plan: a dead hero loses 20% of current match resources.
+  void _onHeroDeath(ArenaHeroState hero, {String? killerOwnerId}) {
+    final lost =
+        (resourcesOf(hero.ownerId) * ArenaBalance.deathResourceLoss).floor();
+    resources[hero.ownerId] = resourcesOf(hero.ownerId) - lost;
+    if (killerOwnerId != null) {
+      addResources(killerOwnerId, ArenaBalance.heroKillResources);
+    }
+  }
+
+  void _updateMines(double seconds) {
+    for (final mine in mines) {
+      final inside = <String>{};
+      for (final hero in heroes) {
+        if (!hero.isAlive) continue;
+        final dx = hero.x - mine.x, dy = hero.y - mine.y;
+        if (dx * dx + dy * dy <= mine.radius * mine.radius) {
+          inside.add(hero.ownerId);
+        }
+      }
+      // Contested: progress pauses until only one player remains.
+      if (inside.length == 1) {
+        final owner = inside.single;
+        if (mine.ownerId != owner) {
+          if (mine.capturingOwnerId != owner) {
+            mine.capturingOwnerId = owner;
+            mine.captureProgress = 0;
+          }
+          mine.captureProgress += seconds;
+          if (mine.captureProgress >= ArenaBalance.mineCaptureSeconds) {
+            mine.ownerId = owner;
+            mine.capturingOwnerId = null;
+            mine.captureProgress = 0;
+            mine.produceTimer = 0;
+            addEvent('سيطر $owner على منجم ${mine.size.nameAr}');
+          }
+        }
+      } else if (inside.isEmpty && mine.capturingOwnerId != null) {
+        mine.capturingOwnerId = null;
+        mine.captureProgress = 0;
+      }
+      // Owned mines keep producing while the owner is elsewhere.
+      if (mine.ownerId == null) continue;
+      mine.produceTimer += seconds;
+      if (mine.produceTimer < ArenaBalance.mineProduceSeconds) continue;
+      mine.produceTimer = 0;
+      if (piles.where((p) => p.mineId == mine.id).length >=
+          ArenaBalance.maxPilesPerMine) {
+        continue;
+      }
+      final a = (_pileSeq * 2.1) % (math.pi * 2);
+      final r = mine.radius * 0.6;
+      piles.add(ResourcePile(
+        id: 'pile${_pileSeq++}',
+        x: mine.x + math.cos(a) * r,
+        y: mine.y + math.sin(a) * r,
+        amount: mine.size.pileAmount,
+        mineId: mine.id,
+      ));
+    }
+  }
+
+  /// Piles must be physically collected by walking over them.
+  void _updatePiles(double seconds) {
+    piles.removeWhere((p) {
+      p.age += seconds;
+      return p.age >= ArenaBalance.pileLifetimeSeconds;
+    });
+    for (final hero in heroes) {
+      if (!hero.isAlive) continue;
+      piles.removeWhere((p) {
+        final dx = p.x - hero.x, dy = p.y - hero.y;
+        if (dx * dx + dy * dy >
+            ArenaBalance.pickupRadius * ArenaBalance.pickupRadius) {
+          return false;
+        }
+        // Full carriers leave the pile on the ground.
+        return addResources(hero.ownerId, p.amount) > 0;
+      });
+    }
+  }
+
   final List<MonsterArmy> armies = [];
   final List<MonsterExternalEntityAdapter> _externalEntities = [];
   final Map<String, ArenaCampState> _campByOwner = {};
@@ -530,8 +958,11 @@ class ArenaMatch {
     _updateCampSpawns(seconds);
     _updateHeroPaths(seconds);
     _updateTowers(seconds);
-    _updateControlPoints(seconds);
+    _updateMines(seconds);
+    _updatePiles(seconds);
+    _updateStatusEffects(seconds);
     _tickMonsters(elapsed);
+    _armiesFollowHeroes(seconds);
     _enforceLeash(seconds);
     _checkWinner();
   }
@@ -686,7 +1117,7 @@ class ArenaMatch {
       MonsterUnit? best;
       var bestDistance = double.infinity;
       for (final unit in _runtime.liveUnits) {
-        if (!unit.isAlive) continue;
+        if (!unit.isAlive || unit.ownerId == tower.ownerId) continue;
         final dx = unit.positionX - tower.rect.centerX;
         final dy = unit.positionY - tower.rect.centerY;
         final d2 = dx * dx + dy * dy;
@@ -713,50 +1144,6 @@ class ArenaMatch {
     final camp = _campByUnit[unit.id];
     if (camp == null) return 'وحش';
     return campLabel(camp.camp.type);
-  }
-
-  void _updateControlPoints(double seconds) {
-    final drakeAlive = camps.any((state) =>
-        state.camp.type == ArenaCampType.crystalDrake && state.aliveCount > 0);
-    for (final state in controlPoints) {
-      final point = state.point;
-      if (point.id == 'CentralAltar' && drakeAlive) {
-        state.capturingOwnerId = null;
-        state.captureProgress = 0;
-        continue;
-      }
-      final owners = <String>{};
-      for (final hero in heroes) {
-        if (!hero.isAlive) continue;
-        final dx = hero.x - point.x;
-        final dy = hero.y - point.y;
-        if (dx * dx + dy * dy <= point.captureRadius * point.captureRadius) {
-          owners.add(hero.ownerId);
-        }
-      }
-      if (owners.length != 1) {
-        state.capturingOwnerId = null;
-        state.captureProgress = math.max(0, state.captureProgress - seconds);
-        continue;
-      }
-      final owner = owners.single;
-      if (state.ownerId == owner) {
-        state.capturingOwnerId = null;
-        state.captureProgress = 0;
-        continue;
-      }
-      if (state.capturingOwnerId != owner) {
-        state.capturingOwnerId = owner;
-        state.captureProgress = 0;
-      }
-      state.captureProgress += seconds;
-      if (state.captureProgress >= ArenaControlPointState.captureSeconds) {
-        state.ownerId = owner;
-        state.capturingOwnerId = null;
-        state.captureProgress = 0;
-        addEvent('سيطر ${owner} على ${point.id}');
-      }
-    }
   }
 
   void _tickMonsters(Duration elapsed) {
@@ -872,13 +1259,15 @@ class ArenaMatch {
     final r2 = radius * radius;
     var hits = 0;
     for (final unit in _runtime.liveUnits.toList()) {
-      if (!unit.isAlive) continue;
+      if (!unit.isAlive || unit.ownerId == hero.ownerId) continue;
       final dx = unit.positionX - cx, dy = unit.positionY - cy;
       if (dx * dx + dy * dy > r2) continue;
       hits++;
       if (unit.applyDamage(dmg)) {
         grantXp(hero, _xpForMonster(unit));
         _addScore(hero.ownerId, scoreMonsterKill);
+        addResources(
+            hero.ownerId, ArenaBalance.monsterKillResources(unit.stats));
       }
     }
     for (final other in heroes) {
@@ -887,6 +1276,7 @@ class ArenaMatch {
       if (dx * dx + dy * dy > r2) continue;
       hits++;
       if (other.applyDamage(dmg)) {
+        _onHeroDeath(other, killerOwnerId: hero.ownerId);
         grantXp(hero, 50);
         _addScore(hero.ownerId, scoreHeroKill);
         addEvent('أسقط ${hero.ownerId} البطل ${other.ownerId}');
@@ -922,7 +1312,7 @@ class ArenaMatch {
     var best = double.infinity;
 
     for (final unit in _runtime.liveUnits) {
-      if (!unit.isAlive) continue;
+      if (!unit.isAlive || unit.ownerId == hero.ownerId) continue;
       final dx = unit.positionX - hero.x, dy = unit.positionY - hero.y;
       final d2 = dx * dx + dy * dy;
       if (d2 > range2 || d2 >= best) continue;
@@ -978,12 +1368,15 @@ class ArenaMatch {
       if (monster.applyDamage(dmg)) {
         grantXp(hero, _xpForMonster(monster));
         _addScore(hero.ownerId, scoreMonsterKill);
+        addResources(
+            hero.ownerId, ArenaBalance.monsterKillResources(monster.stats));
         addEvent('أسقط البطل ${campLabelForUnit(monster)}');
       }
       return true;
     }
     if (enemy != null) {
       if (enemy.applyDamage(dmg)) {
+        _onHeroDeath(enemy, killerOwnerId: hero.ownerId);
         grantXp(hero, 50);
         _addScore(hero.ownerId, scoreHeroKill);
         addEvent('أسقط ${hero.ownerId} البطل ${enemy.ownerId}');

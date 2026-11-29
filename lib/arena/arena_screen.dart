@@ -15,6 +15,7 @@ import '../monsters/monster3d.dart';
 import '../monsters/monster_assets.dart';
 import '../monsters/monster_models.dart';
 import 'arena_bots.dart';
+import 'arena_economy.dart';
 import 'arena_camera.dart';
 import 'arena_map.dart';
 import 'arena_match.dart';
@@ -27,7 +28,24 @@ class ArenaScreen extends StatefulWidget {
     this.matchDuration = const Duration(minutes: 10),
     this.gearHealth = 0,
     this.gearAttack = 0,
+    this.army,
+    this.carryBonus = 0,
+    this.monsterLevels = const {},
   });
+
+  static const Map<MonsterType, String> monsterNamesAr = {
+    MonsterType.blindStalker: 'المتسلل الأعمى',
+    MonsterType.werewolf: 'المستذئب',
+    MonsterType.stoneGolem: 'غولم الحجر',
+    MonsterType.bogMonster: 'وحش المستنقع',
+  };
+
+  /// Free starting army (20 units in any split); null = default split.
+  final Map<MonsterType, int>? army;
+
+  /// Permanent carry-capacity and monster-level progression.
+  final int carryBonus;
+  final Map<MonsterType, int> monsterLevels;
 
   final HeroLoaderFactory? loaderFactory;
 
@@ -76,6 +94,7 @@ class _ArenaScreenState extends State<ArenaScreen>
   double _toastTimer = 0;
   int _lastLocalHealth = -1;
   bool _wasOver = false;
+  bool _shopOpen = false;
   MatchReward? _reward;
   bool _rewardGranted = false;
 
@@ -109,6 +128,9 @@ class _ArenaScreenState extends State<ArenaScreen>
         matchDuration: widget.matchDuration,
         localGearHealth: widget.gearHealth,
         localGearAttack: widget.gearAttack,
+        localArmy: widget.army,
+        localCarryBonus: widget.carryBonus,
+        localMonsterLevels: widget.monsterLevels,
       );
       _bots = ArenaBots(match);
       _camera.targetX = match.localHero.x;
@@ -390,6 +412,7 @@ class _ArenaScreenState extends State<ArenaScreen>
             ),
             _buildHud(map, match, size),
             _buildControls(match, size),
+            _buildShop(match),
             if (_toast != null)
               Positioned(
                 top: 52,
@@ -444,6 +467,90 @@ class _ArenaScreenState extends State<ArenaScreen>
       GameAudio.instance.stopMusic();
       _grantReward(won: match.winnerId == match.localHero.ownerId);
     }
+  }
+
+  void _shopAction(bool ok, String done) {
+    setState(() {
+      _toast = ok ? done : 'الموارد غير كافية';
+      _toastTimer = 2;
+    });
+  }
+
+  Widget _buildShop(ArenaMatch match) {
+    final me = match.localHero.ownerId;
+    final army = match.playerArmies[me]!;
+    Widget button(String label, VoidCallback? onTap, {Key? key}) => Padding(
+          padding: EdgeInsets.zero,
+          child: SizedBox(
+            width: 172,
+            child: FilledButton.tonal(
+              key: key,
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: onTap,
+              child: Text(label,
+                  style: const TextStyle(fontSize: 12),
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        );
+    return Positioned(
+      top: 50,
+      left: 0,
+      right: 0,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilledButton.icon(
+            key: const ValueKey('arena-shop'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.black54,
+              foregroundColor: Colors.white,
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: () => setState(() => _shopOpen = !_shopOpen),
+            icon: const Icon(Icons.storefront, size: 18),
+            label: Text('الجيش ${army.aliveCount}'),
+          ),
+          if (_shopOpen) ...[
+            const SizedBox(height: 4),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final type in MonsterType.values)
+                    button(
+                      'شراء ${ArenaScreen.monsterNamesAr[type]} · ${match.monsterPrice(type)}',
+                      () => _shopAction(match.buyMonster(me, type),
+                          'انضم ${ArenaScreen.monsterNamesAr[type]} إلى جيشك'),
+                      key: ValueKey('buy-${type.name}'),
+                    ),
+                  button(
+                    'سعة الحمل +${ArenaBalance.carryUpgradeStep} · ${match.carryUpgradeCost(me)}',
+                    () => _shopAction(
+                        match.upgradeCarryCapacity(me), 'زادت سعة الحمل'),
+                    key: const ValueKey('upgrade-carry'),
+                  ),
+                  button(
+                    'إعادة بناء بلورة · ${match.rebuildCost(me)}',
+                    match.aliveCrystalsCount(me) >= ArenaBalance.maxCrystals
+                        ? null
+                        : () => _shopAction(match.rebuildCrystal(me) != null,
+                            'تم بناء بلورة جديدة'),
+                    key: const ValueKey('rebuild-crystal'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   static String _formatTime(Duration d) {
@@ -570,7 +677,7 @@ class _ArenaScreenState extends State<ArenaScreen>
               child: Text(
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                '⏱ ${_formatTime(match.remainingTime)} · نقاط: ${match.scoreOf(hero.ownerId)} · بلورات: $crystals/7 · HP: ${hero.health}/${hero.maxHealth} · لفل ${hero.level}${hero.isProtected ? ' · محمي' : ''}',
+                '⏱ ${_formatTime(match.remainingTime)} · نقاط: ${match.scoreOf(hero.ownerId)} · موارد: ${match.resourcesOf(hero.ownerId)}/${match.capacityOf(hero.ownerId)} · بلورات: $crystals/7 · HP: ${hero.health}/${hero.maxHealth} · لفل ${hero.level}${hero.isProtected ? ' · محمي' : ''}',
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
@@ -974,20 +1081,57 @@ class _ArenaPainter extends CustomPainter {
         },
       ));
     }
-    for (final point in map.controlPoints) {
-      drawables.add(_Drawable(
-        camera.worldToScreen(point.x, point.y, 0, size).dy,
-        (canvas) {
-          final center = camera.worldToScreen(point.x, point.y, 0, size);
-          canvas.drawCircle(
-              center,
-              point.captureRadius * (camera.zoom / ArenaCamera.baseScale),
-              Paint()
-                ..color = const Color(0x55FFFFFF)
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 2);
-        },
-      ));
+    final ownerColors = {
+      for (final p in map.players) p.id: Color(p.colorValue),
+    };
+    final scale = camera.zoom / ArenaCamera.baseScale;
+    for (final mine in match.mines) {
+      final center = camera.worldToScreen(mine.x, mine.y, 0, size);
+      final radius = mine.radius * scale;
+      final color = ownerColors[mine.ownerId] ?? Colors.white;
+      canvas.drawCircle(
+          center, radius, Paint()..color = color.withValues(alpha: 0.18));
+      canvas.drawCircle(
+          center,
+          radius,
+          Paint()
+            ..color = color.withValues(alpha: 0.8)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2);
+      if (mine.capturingOwnerId != null) {
+        canvas.drawArc(
+            Rect.fromCircle(center: center, radius: radius + 3),
+            -math.pi / 2,
+            math.pi * 2 * mine.captureFraction,
+            false,
+            Paint()
+              ..color = ownerColors[mine.capturingOwnerId] ?? Colors.white
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 4);
+      }
+      final label = TextPainter(
+        text: TextSpan(
+            text: '⛏ ${mine.size.nameAr}',
+            style: const TextStyle(color: Colors.white, fontSize: 10)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      label.paint(canvas,
+          Offset(center.dx - label.width / 2, center.dy - label.height / 2));
+    }
+    for (final pile in match.piles) {
+      final c = camera.worldToScreen(pile.x, pile.y, 0, size);
+      final path = Path()
+        ..moveTo(c.dx, c.dy - 6)
+        ..lineTo(c.dx + 5, c.dy)
+        ..lineTo(c.dx, c.dy + 6)
+        ..lineTo(c.dx - 5, c.dy)
+        ..close();
+      canvas.drawPath(path, Paint()..color = const Color(0xFFFFC857));
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = Colors.black54
+            ..style = PaintingStyle.stroke);
     }
 
     // Heroes.
@@ -1053,7 +1197,7 @@ class _ArenaPainter extends CustomPainter {
             canvas.drawRect(
                 Rect.fromLTWH(screen.dx - barWidth / 2, screen.dy - 46,
                     barWidth * fraction, 3),
-                Paint()..color = Colors.redAccent);
+                Paint()..color = ownerColors[unit.ownerId] ?? Colors.redAccent);
           }
         },
       ));

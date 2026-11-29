@@ -13,11 +13,13 @@ typedef MonsterTargetCandidates = Iterable<MonsterTarget> Function(
   MonsterUnit source,
 );
 typedef MonsterDamageLookup = MonsterDamageTarget? Function(String targetId);
-typedef MonsterPositionedLookup =
-    MonsterPositionedDamageTarget? Function(String targetId);
+typedef MonsterPositionedLookup = MonsterPositionedDamageTarget? Function(
+    String targetId);
 typedef MonsterProjectileIdFactory = String Function(MonsterUnit source);
-typedef MonsterAlliesLookup = Iterable<MonsterUnit> Function(MonsterUnit source);
-typedef MonsterObstaclesLookup = Iterable<MonsterMovementObstacle> Function(MonsterUnit source);
+typedef MonsterAlliesLookup = Iterable<MonsterUnit> Function(
+    MonsterUnit source);
+typedef MonsterObstaclesLookup = Iterable<MonsterMovementObstacle> Function(
+    MonsterUnit source);
 typedef MonsterMovementSpeedMultiplier = double Function(MonsterUnit source);
 
 double _normalMonsterMovementSpeed(MonsterUnit _) => 1;
@@ -37,6 +39,7 @@ class MonsterMatchCombatLoop {
     this.movementSpeedMultiplierFor = _normalMonsterMovementSpeed,
     this.onProjectileKill,
     this.canActFor,
+    this.targetFilter,
     this.navigationGrid,
     MonsterPathfinder? pathfinder,
     MonsterAttackSlotCoordinator? attackSlots,
@@ -55,18 +58,26 @@ class MonsterMatchCombatLoop {
   final MonsterProjectileIdFactory projectileId;
   final MonsterAlliesLookup? alliesFor;
   final MonsterObstaclesLookup obstaclesFor;
+
   /// Map hosts can lower movement on water or other slow surfaces.
   final MonsterMovementSpeedMultiplier movementSpeedMultiplierFor;
+
   /// Called only when a projectile changes a live target into a defeated one.
   final MonsterKillCallback? onProjectileKill;
+
   /// Allows the match host to pause stunned/frozen units without removing them
   /// from targeting or presentation.
   final bool Function(MonsterUnit unit)? canActFor;
+
+  /// Optional host rule limiting which targets a unit may pick (for example
+  /// an engagement radius). Null keeps the default: every enemy candidate.
+  final bool Function(MonsterUnit unit, MonsterTarget target)? targetFilter;
   final MonsterNavigationGrid? navigationGrid;
   final MonsterPathfinder pathfinder;
   final MonsterAttackSlotCoordinator attackSlots;
 
-  static Iterable<MonsterMovementObstacle> _noObstacles(MonsterUnit _) => const [];
+  static Iterable<MonsterMovementObstacle> _noObstacles(MonsterUnit _) =>
+      const [];
 
   MonsterMatchTickResult update({
     required Iterable<MonsterUnit> units,
@@ -91,8 +102,10 @@ class MonsterMatchCombatLoop {
     for (final entry in unitsByOwner.entries) {
       final group = entry.value;
       cohesionAnchors[entry.key] = (
-        group.fold<double>(0, (sum, unit) => sum + unit.positionX) / group.length,
-        group.fold<double>(0, (sum, unit) => sum + unit.positionY) / group.length,
+        group.fold<double>(0, (sum, unit) => sum + unit.positionX) /
+            group.length,
+        group.fold<double>(0, (sum, unit) => sum + unit.positionY) /
+            group.length,
       );
     }
     final spatialIndex = alliesFor == null
@@ -122,7 +135,11 @@ class MonsterMatchCombatLoop {
         pathfinder.release(unit.id);
         continue;
       }
-      final candidates = candidatesFor(unit).toList(growable: false);
+      final filter = targetFilter;
+      final candidates = (filter == null
+              ? candidatesFor(unit)
+              : candidatesFor(unit).where((t) => filter(unit, t)))
+          .toList(growable: false);
       candidatesByUnit[unit.id] = candidates;
       final target = combat.selectTarget(unit: unit, candidates: candidates);
       targetsByUnit[unit.id] = target;

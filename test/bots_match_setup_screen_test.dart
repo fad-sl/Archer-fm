@@ -23,4 +23,29 @@ void main() {
     expect(chip.selected, isTrue);
     expect(find.byKey(const ValueKey('bots-start')), findsOneWidget);
   });
+
+  testWidgets('army split must total 20 before starting', (tester) async {
+    tester.view.physicalSize = const Size(1600, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: BotsMatchSetupScreen()));
+    expect(find.text('الجيش المجاني (20 / 20)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('army-plus-werewolf')));
+    await tester.pump();
+    expect(find.text('الجيش المجاني (20 / 20)'), findsOneWidget,
+        reason: 'cannot exceed 20');
+    await tester.tap(find.byKey(const ValueKey('army-minus-bogMonster')));
+    await tester.pump();
+    expect(find.text('الجيش المجاني (19 / 20)'), findsOneWidget);
+    final start =
+        tester.widget<FilledButton>(find.byKey(const ValueKey('bots-start')));
+    expect(start.onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('army-plus-werewolf')));
+    await tester.pump();
+    expect(
+        tester
+            .widget<FilledButton>(find.byKey(const ValueKey('bots-start')))
+            .onPressed,
+        isNotNull);
+  });
 }
