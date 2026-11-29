@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../arena/bots_match_setup_screen.dart';
 import '../game/match/match_loadout_screen.dart';
 import '../game/audio/game_audio.dart';
+import '../game/controls/control_layout.dart';
 import '../game/feedback/game_feedback_preferences.dart';
 import '../game/match/hero_armory_screen.dart';
 import '../game/auth/player_account_screen.dart';
@@ -382,6 +383,77 @@ class _GameSettingsScreenState extends State<GameSettingsScreen> {
             leading: Icon(Icons.block),
             title: Text('الإعلانات'),
             subtitle: Text('لا توجد إعلانات داخل اللعبة'),
+          ),
+          const Divider(),
+          StatefulBuilder(
+            builder: (context, refresh) {
+              void update(VoidCallback change) {
+                change();
+                refresh(() {});
+                ControlLayout.save();
+              }
+
+              return Column(
+                key: const ValueKey('settings-controls'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const ListTile(
+                    leading: Icon(Icons.open_with),
+                    title: Text('أزرار التحكم'),
+                    subtitle: Text('الحركة يساراً والهجوم والقدرات يميناً'),
+                  ),
+                  ListTile(
+                    title: Text(
+                        'الحجم: ${(ControlLayout.scale * 100).round()}٪'),
+                  ),
+                  Slider(
+                    key: const ValueKey('settings-control-scale'),
+                    value: ControlLayout.scale,
+                    min: ControlLayout.minScale,
+                    max: ControlLayout.maxScale,
+                    divisions: 8,
+                    onChanged: (v) =>
+                        update(() => ControlLayout.set(scale: v)),
+                  ),
+                  ListTile(
+                    title: Text(
+                        'البعد عن أسفل الشاشة: ${ControlLayout.bottomOffset.round()}'),
+                  ),
+                  Slider(
+                    key: const ValueKey('settings-control-bottom'),
+                    value: ControlLayout.bottomOffset,
+                    max: ControlLayout.maxOffset,
+                    divisions: 8,
+                    onChanged: (v) =>
+                        update(() => ControlLayout.set(bottomOffset: v)),
+                  ),
+                  ListTile(
+                    title: Text(
+                        'البعد عن حافتي الشاشة: ${ControlLayout.sideOffset.round()}'),
+                  ),
+                  Slider(
+                    key: const ValueKey('settings-control-side'),
+                    value: ControlLayout.sideOffset,
+                    max: ControlLayout.maxOffset,
+                    divisions: 8,
+                    onChanged: (v) =>
+                        update(() => ControlLayout.set(sideOffset: v)),
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey('settings-control-swap'),
+                    value: ControlLayout.swapSides,
+                    title: const Text('تبديل الجهتين'),
+                    subtitle: const Text('عصا الحركة يميناً والهجوم يساراً'),
+                    onChanged: (v) =>
+                        update(() => ControlLayout.set(swapSides: v)),
+                  ),
+                  TextButton(
+                    onPressed: () => update(ControlLayout.reset),
+                    child: const Text('استعادة الوضع الافتراضي'),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),

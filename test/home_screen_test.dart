@@ -101,7 +101,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('حساسية عصا الحركة'), findsOneWidget);
-    final slider = tester.widget<Slider>(find.byType(Slider));
+    final slider = tester.widget<Slider>(find.byType(Slider).first);
     expect(slider.value, 1.0);
     slider.onChanged!(1.4);
     await tester.pump();

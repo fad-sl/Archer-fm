@@ -5,12 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../game/audio/game_audio.dart';
+import '../game/controls/control_layout.dart';
 import '../game/inventory/chests_screen.dart';
 import '../game/inventory/inventory.dart';
 import '../game/inventory/inventory_controller.dart';
 import '../hero/hero3d.dart';
 import '../hero/hero_assets.dart';
-import '../hero/hero_viewer_screen.dart';
 import '../monsters/monster3d.dart';
 import '../monsters/monster_assets.dart';
 import '../monsters/monster_models.dart';
@@ -608,84 +608,101 @@ class _ArenaScreenState extends State<ArenaScreen>
   }
 
   Widget _buildControls(ArenaMatch match, Size size) {
-    return Positioned(
-      bottom: 10,
-      left: 10,
-      right: 10,
-      child: Row(
+    final scale = ControlLayout.scale;
+    final joystick = Transform.scale(
+      scale: scale,
+      alignment: ControlLayout.swapSides
+          ? Alignment.bottomRight
+          : Alignment.bottomLeft,
+      child: _buildJoystick(),
+    );
+    final actions = Transform.scale(
+      scale: scale,
+      alignment: ControlLayout.swapSides
+          ? Alignment.bottomLeft
+          : Alignment.bottomRight,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          _buildJoystick(),
-          const Spacer(),
-          Column(
+          Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    onPressed: () {
-                      _camera.zoom -= 2;
-                      _camera.clampZoom();
-                    },
-                    icon: const Icon(Icons.remove, color: Colors.white),
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      _camera.zoom += 2;
-                      _camera.clampZoom();
-                    },
-                    icon: const Icon(Icons.add, color: Colors.white),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                alignment: WrapAlignment.end,
-                children: [
-                  for (var slot = 1; slot <= 4; slot++)
-                    SizedBox(
-                      width: 56,
-                      child: ElevatedButton(
-                        onPressed: () => _ultimate(slot),
-                        style: ElevatedButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          backgroundColor: const Color(0xFF6A3AB2),
-                          foregroundColor: Colors.white,
-                        ),
-                        child: Text(_ultLabel(match.localHero, slot)),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              ElevatedButton(
-                onPressed: _attack,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFB23A3A),
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('هجوم'),
-              ),
-              const SizedBox(height: 6),
-              TextButton(
+              IconButton(
+                tooltip: 'تصغير',
                 onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => HeroViewerScreen(
-                        loaderFactory:
-                            widget.loaderFactory ?? defaultHeroLoaderFactory,
-                      ),
-                    ),
-                  );
+                  _camera.zoom -= 2;
+                  _camera.clampZoom();
                 },
-                child: const Text('الأبطال',
-                    style: TextStyle(color: Colors.white)),
+                icon: const Icon(Icons.remove, color: Colors.white),
+              ),
+              IconButton(
+                tooltip: 'تكبير',
+                onPressed: () {
+                  _camera.zoom += 2;
+                  _camera.clampZoom();
+                },
+                icon: const Icon(Icons.add, color: Colors.white),
               ),
             ],
           ),
+          Directionality(
+            textDirection: TextDirection.rtl,
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (var slot = 1; slot <= 4; slot++)
+                  SizedBox(
+                    width: 56,
+                    child: ElevatedButton(
+                      key: ValueKey('arena-ult-$slot'),
+                      onPressed: () => _ultimate(slot),
+                      style: ElevatedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        backgroundColor: const Color(0xFF6A3AB2),
+                        foregroundColor: Colors.white,
+                      ),
+                      child: Text(_ultLabel(match.localHero, slot)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: 96,
+            height: 96,
+            child: ElevatedButton(
+              key: const ValueKey('arena-attack'),
+              onPressed: _attack,
+              style: ElevatedButton.styleFrom(
+                shape: const CircleBorder(),
+                backgroundColor: const Color(0xFFB23A3A),
+                foregroundColor: Colors.white,
+                textStyle:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              child: const Text('هجوم'),
+            ),
+          ),
         ],
+      ),
+    );
+    // Laid out left-to-right on purpose: movement on the left and actions on
+    // the right regardless of the Arabic UI direction (plan), unless swapped.
+    return Positioned(
+      bottom: ControlLayout.bottomOffset,
+      left: ControlLayout.sideOffset,
+      right: ControlLayout.sideOffset,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: ControlLayout.swapSides
+              ? [actions, const Spacer(), joystick]
+              : [joystick, const Spacer(), actions],
+        ),
       ),
     );
   }
