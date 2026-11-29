@@ -1,0 +1,79 @@
+name: Build downloadable APK
+
+# Builds an installable Android APK and publishes it on the repository's
+# Releases page, so testers can download it from their phone.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, integration/unified-main]
+    paths:
+      - 'lib/**'
+      - 'assets/**'
+      - 'config/**'
+      - 'android/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/release-apk.yml'
+
+concurrency:
+  group: release-apk-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release --build-number ${{ github.run_number }}
+
+      - name: Name the APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk archer-fm.apk
+
+      - name: Publish on the Releases page
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.ref_name == 'main' && 'main' || 'test' }}-${{ github.run_number }}
+          name: Archer FM — نسخة تجريبية ${{ github.run_number }} (${{ github.ref_name }})
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.ref_name != 'main' }}
+          make_latest: true
+          files: archer-fm.apk
+          body: |
+            نسخة تجريبية للتثبيت على أندرويد.
+
+            طريقة التثبيت: نزّل ملف archer-fm.apk من الأسفل على الموبايل،
+            افتحه، ووافق على «السماح بتثبيت تطبيقات من هذا المصدر».
+
+            ما يعمل بدون إعدادات إضافية: التدريب ضد البوتات، المعدات
+            والصناديق، واللعب المحلي عبر Hotspot.
+
+            Commit: ${{ github.sha }}
+
+      - name: Keep the APK as a workflow artifact too
+        uses: actions/upload-artifact@v4
+        with:
+          name: archer-fm-apk
+          path: archer-fm.apk
+          retention-days: 30
