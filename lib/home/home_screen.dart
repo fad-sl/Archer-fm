@@ -41,6 +41,11 @@ class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
     _inventory.load().then((_) {}, onError: (Object error) {
       debugPrint('Inventory unavailable on home: $error');
     });
+    final account = widget.accountService;
+    if (account != null && account.isSignedIn) {
+      // Plan: progress survives reinstall through the account copy.
+      _inventory.attachSync(account.inventorySync);
+    }
   }
 
   @override

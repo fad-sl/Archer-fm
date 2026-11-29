@@ -106,3 +106,14 @@ manifest). In the Supabase dashboard: enable the Google and Apple providers
 with their client IDs/secrets, and add that redirect to Auth > URL
 Configuration > Redirect URLs. iOS also needs the same scheme in Info.plist
 once an iOS project is added.
+
+
+## Inventory / progression sync (202611290002_inventory_sync.sql)
+
+One JSON document per account (equipment, materials, coins, hero XP,
+monster levels, carry capacity) with optimistic revisions. The app pulls it
+when a signed-in player opens the home screen, uploads after each change,
+keeps playing offline, and on conflict keeps the copy with more account
+power. Validation: `validation/inventory_sync_scenarios.sql` (8 checks).
+This document is client-produced (offline bots matches), so it is not an
+anti-cheat source; online competitive results stay server-written.

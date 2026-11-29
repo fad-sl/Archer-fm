@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../inventory/inventory_sync.dart';
 import '../social/social_service.dart';
 import 'player_account_data_service.dart';
 
@@ -40,6 +41,9 @@ class SupabaseAccountService {
   PlayerAccountDataService get playerData => PlayerAccountDataService(_client);
 
   SocialService get social => SocialService.supabase(_client);
+
+  InventorySync get inventorySync =>
+      InventorySync((fn, params) => _client.rpc(fn, params: params));
 
   User? get currentUser => _client.auth.currentUser;
   bool get isSignedIn => currentUser != null;
