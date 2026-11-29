@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../arena/arena_screen.dart';
 import '../game/match/match_loadout_screen.dart';
 import '../game/feedback/game_feedback_preferences.dart';
 import '../game/match/hero_armory_screen.dart';
@@ -78,6 +79,15 @@ class ArcherFmHomeScreen extends StatelessWidget {
                           onTap: () => _open(
                             context,
                             const MatchLoadoutScreen(),
+                          ),
+                        ),
+                        _HomeAction(
+                          icon: Icons.smart_toy,
+                          title: 'تدريب ضد البوتات',
+                          subtitle: 'مباراة محلية ضد ثلاثة خصوم آليين',
+                          onTap: () => _open(
+                            context,
+                            ArenaScreen(loaderFactory: loaderFactory),
                           ),
                         ),
                         _HomeAction(

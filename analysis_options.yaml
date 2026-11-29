@@ -4,3 +4,5 @@ analyzer:
     # own pubspec and dependency graph. Do not analyze it as part of the
     # production application's package.
     - tools/arena_3d_spike/**
+    - build/**
+    - android/**

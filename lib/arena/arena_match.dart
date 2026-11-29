@@ -171,7 +171,8 @@ class ArenaMatch {
           final died = hero.applyDamage(amount);
           if (died) {
             hero.respawnRemaining = heroRespawnSeconds;
-            addEvent('سقط ${hero.ownerId}. إعادة الظهور بعد ${heroRespawnSeconds.toInt()} ث');
+            addEvent(
+                'سقط ${hero.ownerId}. إعادة الظهور بعد ${heroRespawnSeconds.toInt()} ث');
           }
           return died;
         },
@@ -250,8 +251,7 @@ class ArenaMatch {
   ArenaMonsterNavigationGrid get navigationGrid => _grid;
   List<MonsterUnit> get liveMonsters => _runtime.liveUnits;
   List<MonsterUnit> get dyingMonsters => _runtime.dyingUnits;
-  List<MonsterProjectile> get projectiles =>
-      _combatLoop.projectiles.active;
+  List<MonsterProjectile> get projectiles => _combatLoop.projectiles.active;
   Set<String> get attackingMonsterIds =>
       _runtime.lastResult?.attackingUnitIds ?? const {};
 
@@ -760,6 +760,24 @@ class ArenaMatch {
 
   double damageScale(ArenaHeroState hero) => 1 + 0.03 * (hero.level - 1);
 
+  /// Basic-attack reach. Provisional: identical for every hero until the
+  /// owner approves per-weapon ranges.
+  double rangeFor(ArenaHeroState hero) => heroAttackRange;
+
+  /// XP for killing a monster. Provisional values, tougher units pay more.
+  int _xpForMonster(MonsterUnit unit) {
+    switch (unit.type) {
+      case MonsterType.blindStalker:
+        return 10;
+      case MonsterType.werewolf:
+        return 14;
+      case MonsterType.bogMonster:
+        return 16;
+      case MonsterType.stoneGolem:
+        return 22;
+    }
+  }
+
   void grantXp(ArenaHeroState hero, int amount) {
     hero.xp += amount;
     while (hero.level < maxLevel && hero.xp >= xpToReach(hero.level + 1)) {
@@ -801,7 +819,8 @@ class ArenaMatch {
     return true;
   }
 
-  int _damageArea(ArenaHeroState hero, double cx, double cy, double radius, double dmg) {
+  int _damageArea(
+      ArenaHeroState hero, double cx, double cy, double radius, double dmg) {
     final r2 = radius * radius;
     var hits = 0;
     for (final unit in _runtime.liveUnits.toList()) {
@@ -854,8 +873,12 @@ class ArenaMatch {
       final dx = unit.positionX - hero.x, dy = unit.positionY - hero.y;
       final d2 = dx * dx + dy * dy;
       if (d2 > range2 || d2 >= best) continue;
-      if (!map.lineOfSight(hero.x, hero.y, unit.positionX, unit.positionY)) continue;
-      monster = unit; enemy = null; crystal = null; best = d2;
+      if (!map.lineOfSight(hero.x, hero.y, unit.positionX, unit.positionY))
+        continue;
+      monster = unit;
+      enemy = null;
+      crystal = null;
+      best = d2;
     }
     for (final other in heroes) {
       if (other.ownerId == hero.ownerId || !other.isAlive) continue;
@@ -863,7 +886,10 @@ class ArenaMatch {
       final d2 = dx * dx + dy * dy;
       if (d2 > range2 || d2 >= best) continue;
       if (!map.lineOfSight(hero.x, hero.y, other.x, other.y)) continue;
-      enemy = other; monster = null; crystal = null; best = d2;
+      enemy = other;
+      monster = null;
+      crystal = null;
+      best = d2;
     }
     for (final c in map.crystals) {
       if (!c.isAlive || c.ownerId == hero.ownerId) continue;
@@ -871,7 +897,10 @@ class ArenaMatch {
       final d2 = dx * dx + dy * dy;
       if (d2 > range2 || d2 >= best) continue;
       if (!map.lineOfSight(hero.x, hero.y, c.x, c.y)) continue;
-      crystal = c; monster = null; enemy = null; best = d2;
+      crystal = c;
+      monster = null;
+      enemy = null;
+      best = d2;
     }
 
     String? castleOwner;
