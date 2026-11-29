@@ -40,12 +40,18 @@ class ArenaHeroState {
   final double spawnY;
   final int maxHealth;
 
+  static const double respawnDelay = 8.0;
+
   double x;
   double y;
   int health;
   double facingX = 0;
   double facingY = 1;
   double respawnRemaining = 0;
+  int level = 1;
+  int xp = 0;
+  double ultCooldown = 0;
+  int comboStep = 0;
 
   final List<(double, double)> path = [];
   int pathIndex = 0;
@@ -59,6 +65,7 @@ class ArenaHeroState {
     }
     if (!isAlive) return false;
     health = math.max(0, health - amount.round());
+    if (!isAlive) respawnRemaining = respawnDelay;
     return !isAlive;
   }
 
@@ -365,6 +372,30 @@ class ArenaMatch {
     }
   }
 
+  String? winnerId;
+  final Set<String> eliminated = {};
+  bool isEliminated(String ownerId) => eliminated.contains(ownerId);
+
+  void _checkWinner() {
+    if (winnerId != null) return;
+    for (final player in map.players) {
+      if (eliminated.contains(player.id)) continue;
+      final all = map.crystalsOf(player.id).toList();
+      final hearts = all.where((c) => c.tier == 'heart').toList();
+      final pool = hearts.isEmpty ? all : hearts;
+      if (!pool.any((c) => c.isAlive)) {
+        eliminated.add(player.id);
+        addEvent('خرج ${player.id} من اللعبة');
+      }
+    }
+    final remaining =
+        map.players.where((p) => !eliminated.contains(p.id)).toList();
+    if (remaining.length == 1) {
+      winnerId = remaining.first.id;
+      addEvent('فاز ${remaining.first.id}!');
+    }
+  }
+
   void addEvent(String message) {
     _events.insert(0, message);
     if (_events.length > 12) _events.removeRange(12, _events.length);
@@ -380,17 +411,21 @@ class ArenaMatch {
 
     _syncDestroyedCrystals();
     _updateHeroRespawns(seconds);
+    for (final h in heroes) {
+      if (h.ultCooldown > 0) h.ultCooldown = math.max(0, h.ultCooldown - seconds);
+    }
     _updateCampSpawns(seconds);
     _updateHeroPaths(seconds);
     _updateTowers(seconds);
     _updateControlPoints(seconds);
     _tickMonsters(elapsed);
     _enforceLeash(seconds);
+    _checkWinner();
   }
 
   void _updateHeroRespawns(double seconds) {
     for (final hero in heroes) {
-      if (hero.isAlive) continue;
+      if (hero.isAlive || eliminated.contains(hero.ownerId)) continue;
       hero.respawnRemaining -= seconds;
       if (hero.respawnRemaining <= 0) {
         hero.respawn();
@@ -647,51 +682,147 @@ class ArenaMatch {
     }
   }
 
-  /// Hero basic attack against the nearest monster or enemy crystal in range.
-  bool attackWithHero(ArenaHeroState hero) {
-    if (!hero.isAlive) return false;
+  static const List<double> comboDamage = [30, 40, 50, 65, 100];
+  static const List<int> levelXp = [0, 30, 90, 200, 400];
+  static const int ultUnlockLevel = 3;
+  static const double ultCooldownSeconds = 20;
+  static const double ultDamage = 120;
+  static const double ultRadius = 5;
+
+  double rangeFor(ArenaHeroState hero) {
+    switch (hero.heroId) {
+      case 'ranger':
+        return 7.0;
+      case 'storm':
+        return 5.5;
+      case 'shadow':
+        return 3.0;
+      default:
+        return 3.5;
+    }
+  }
+
+  int _xpForMonster(MonsterUnit u) => (u.stats.maxHealth / 20).round();
+
+  void grantXp(ArenaHeroState hero, int amount) {
+    hero.xp += amount;
+    while (hero.level < levelXp.length && hero.xp >= levelXp[hero.level]) {
+      hero.level++;
+      addEvent('${hero.ownerId} وصل للفل ${hero.level}');
+      if (hero.level == ultUnlockLevel) addEvent('فُتحت القدرة الخاصة');
+    }
+  }
+
+  /// step == null: bots (cycles combo). step given: from Hero3D strike.
+  bool attackWithHero(ArenaHeroState hero, {int? step}) {
+    if (!hero.isAlive || winnerId != null) return false;
+    final combo = math.max(1, math.min(hero.level, comboDamage.length));
+    var s = step ?? hero.comboStep;
+    if (step == null) hero.comboStep = (hero.comboStep + 1) % combo;
+    s = s.clamp(0, combo - 1).toInt();
+    final dmg = comboDamage[s];
+    if (s == comboDamage.length - 1) {
+      return _damageArea(hero, hero.x, hero.y, 3.2, dmg) > 0;
+    }
+    return _attackNearest(hero, dmg);
+  }
+
+  bool ultimateWithHero(ArenaHeroState hero) {
+    if (!hero.isAlive || winnerId != null) return false;
+    if (hero.level < ultUnlockLevel || hero.ultCooldown > 0) return false;
+    hero.ultCooldown = ultCooldownSeconds;
+    _damageArea(hero, hero.x, hero.y, ultRadius, ultDamage);
+    addEvent('${hero.ownerId} أطلق القدرة الخاصة');
+    return true;
+  }
+
+  int _damageArea(ArenaHeroState hero, double cx, double cy, double radius, double dmg) {
+    final r2 = radius * radius;
+    var hits = 0;
+    for (final unit in _runtime.liveUnits.toList()) {
+      if (!unit.isAlive) continue;
+      final dx = unit.positionX - cx, dy = unit.positionY - cy;
+      if (dx * dx + dy * dy > r2) continue;
+      hits++;
+      if (unit.applyDamage(dmg)) grantXp(hero, _xpForMonster(unit));
+    }
+    for (final other in heroes) {
+      if (other.ownerId == hero.ownerId || !other.isAlive) continue;
+      final dx = other.x - cx, dy = other.y - cy;
+      if (dx * dx + dy * dy > r2) continue;
+      hits++;
+      if (other.applyDamage(dmg)) {
+        grantXp(hero, 50);
+        addEvent('أسقط ${hero.ownerId} البطل ${other.ownerId}');
+      }
+    }
+    for (final c in map.crystals) {
+      if (!c.isAlive || c.ownerId == hero.ownerId) continue;
+      final dx = c.x - cx, dy = c.y - cy;
+      if (dx * dx + dy * dy > r2) continue;
+      hits++;
+      if (c.applyDamage(dmg)) {
+        _onCrystalDestroyed(c);
+        grantXp(hero, 40);
+      }
+    }
+    return hits;
+  }
+
+  bool _attackNearest(ArenaHeroState hero, double dmg) {
+    final range = rangeFor(hero);
+    final range2 = range * range;
     MonsterUnit? monster;
-    var bestDistance = double.infinity;
+    ArenaHeroState? enemy;
+    ArenaCrystal? crystal;
+    var best = double.infinity;
+
     for (final unit in _runtime.liveUnits) {
       if (!unit.isAlive) continue;
-      final dx = unit.positionX - hero.x;
-      final dy = unit.positionY - hero.y;
+      final dx = unit.positionX - hero.x, dy = unit.positionY - hero.y;
       final d2 = dx * dx + dy * dy;
-      if (d2 > heroAttackRange * heroAttackRange || d2 >= bestDistance) continue;
-      if (!map.lineOfSight(hero.x, hero.y, unit.positionX, unit.positionY)) {
-        continue;
-      }
-      monster = unit;
-      bestDistance = d2;
+      if (d2 > range2 || d2 >= best) continue;
+      if (!map.lineOfSight(hero.x, hero.y, unit.positionX, unit.positionY)) continue;
+      monster = unit; enemy = null; crystal = null; best = d2;
     }
-
-    ArenaCrystal? crystal;
-    for (final candidate in map.crystals) {
-      if (!candidate.isAlive || candidate.ownerId == hero.ownerId) continue;
-      final dx = candidate.x - hero.x;
-      final dy = candidate.y - hero.y;
+    for (final other in heroes) {
+      if (other.ownerId == hero.ownerId || !other.isAlive) continue;
+      final dx = other.x - hero.x, dy = other.y - hero.y;
       final d2 = dx * dx + dy * dy;
-      if (d2 > heroAttackRange * heroAttackRange || d2 >= bestDistance) continue;
-      if (!map.lineOfSight(hero.x, hero.y, candidate.x, candidate.y)) continue;
-      crystal = candidate;
-      bestDistance = d2;
+      if (d2 > range2 || d2 >= best) continue;
+      if (!map.lineOfSight(hero.x, hero.y, other.x, other.y)) continue;
+      enemy = other; monster = null; crystal = null; best = d2;
+    }
+    for (final c in map.crystals) {
+      if (!c.isAlive || c.ownerId == hero.ownerId) continue;
+      final dx = c.x - hero.x, dy = c.y - hero.y;
+      final d2 = dx * dx + dy * dy;
+      if (d2 > range2 || d2 >= best) continue;
+      if (!map.lineOfSight(hero.x, hero.y, c.x, c.y)) continue;
+      crystal = c; monster = null; enemy = null; best = d2;
     }
 
     if (monster != null) {
-      final label = campLabelForUnit(monster);
-      final died = monster.applyDamage(heroDamage);
-      addEvent(died ? 'أسقط البطل $label' : 'أصاب البطل $label');
+      if (monster.applyDamage(dmg)) {
+        grantXp(hero, _xpForMonster(monster));
+        addEvent('أسقط البطل ${campLabelForUnit(monster)}');
+      }
+      return true;
+    }
+    if (enemy != null) {
+      if (enemy.applyDamage(dmg)) {
+        grantXp(hero, 50);
+        addEvent('أسقط ${hero.ownerId} البطل ${enemy.ownerId}');
+      }
       return true;
     }
     if (crystal != null) {
-      final destroyed = crystal.applyDamage(heroDamage);
-      if (destroyed) _onCrystalDestroyed(crystal);
-      addEvent(destroyed
-          ? 'دمّر البطل بلورة ${crystal.id}'
-          : 'أصاب البطل بلورة ${crystal.id}');
+      if (crystal.applyDamage(dmg)) {
+        _onCrystalDestroyed(crystal);
+        grantXp(hero, 40);
+      }
       return true;
     }
-    addEvent('لا يوجد هدف داخل المدى (4 م)');
     return false;
   }
 
