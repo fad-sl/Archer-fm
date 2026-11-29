@@ -32,7 +32,6 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
   final Map<String, (double, double)> _lastMonsterPositions = {};
   ArenaBots? _bots;
   final Map<String, (double, double)> _lastHeroPositions = {};
-  static const Map<String, int> _ultByHero = {'ranger': 2, 'flame': 4, 'shadow': 1, 'storm': 3};
   final Map<String, double> _monsterDeathTimers = {};
 
   Ticker? _ticker;
@@ -134,7 +133,7 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
           prev != null &&
           ((state.x - prev.$1).abs() + (state.y - prev.$2).abs()) > 0.002;
       _lastHeroPositions[state.id] = (state.x, state.y);
-      hero.maxCombo = math.min(state.level, 5);
+      hero.maxCombo = 5;
       hero.update(dt, moving ? Offset(state.facingX, state.facingY) : Offset.zero);
     }
 
@@ -246,16 +245,23 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
     view.attack();
   }
 
-  void _ultimate() {
+  void _ultimate(int slot) {
     final match = _match;
     if (match == null) return;
     final state = match.localHero;
     final view = _heroes[state.id];
     if (view == null || !view.isReady || !view.canAct) return;
-    if (match.ultimateWithHero(state)) {
+    if (match.ultimateWithHero(state, slot)) {
       view.face(Offset(state.facingX, state.facingY));
-      view.ultimate(_ultByHero[state.heroId] ?? 1);
+      view.ultimate(slot);
     }
+  }
+
+  String _ultLabel(ArenaHeroState hero, int slot) {
+    final need = ArenaMatch.ultUnlockLevels[slot - 1];
+    if (hero.level < need) return 'L$need';
+    final cd = hero.ultCooldowns[slot - 1];
+    return cd > 0 ? '${cd.ceil()}' : '$slot';
   }
 
   void _handleMapTap(Offset localPosition, Size size) {
@@ -315,6 +321,20 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
             ),
             _buildHud(map, match, size),
             _buildControls(match, size),
+            if (match.winnerId != null || match.isEliminated(match.localHero.ownerId))
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black54,
+                  child: Center(
+                    child: Text(
+                      match.winnerId == match.localHero.ownerId
+                          ? 'فزت!'
+                          : (match.winnerId != null ? 'فاز ${match.winnerId}' : 'خسرت'),
+                      style: const TextStyle(color: Colors.white, fontSize: 32),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -323,7 +343,7 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
 
   Widget _buildHud(ArenaMap map, ArenaMatch match, Size size) {
     final hero = match.localHero;
-    final crystals = match.aliveCrystalsCount('P1');
+    final crystals = match.aliveCrystalsCount(hero.ownerId);
     return Positioned(
       top: 8,
       left: 8,
@@ -337,7 +357,7 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              '${map.name} · بلورات P1: $crystals/7 · HP: ${hero.health} · لفل ${hero.level}',
+              '${map.name} · بلورات ${hero.ownerId}: $crystals/7 · قلعة: ${match.castleHealthOf(hero.ownerId).round()} · HP: ${hero.health}/${hero.maxHealth} · لفل ${hero.level}',
               style: const TextStyle(color: Colors.white, fontSize: 12),
             ),
           ),
@@ -387,17 +407,25 @@ class _ArenaScreenState extends State<ArenaScreen> with SingleTickerProviderStat
                   ),
                 ],
               ),
-              ElevatedButton(
-                onPressed: _ultimate,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF6A3AB2),
-                  foregroundColor: Colors.white,
-                ),
-                child: Text(match.localHero.level < ArenaMatch.ultUnlockLevel
-                    ? 'قدرة (لفل ${ArenaMatch.ultUnlockLevel})'
-                    : (match.localHero.ultCooldown > 0
-                        ? '${match.localHero.ultCooldown.ceil()}'
-                        : 'قدرة')),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                alignment: WrapAlignment.end,
+                children: [
+                  for (var slot = 1; slot <= 4; slot++)
+                    SizedBox(
+                      width: 56,
+                      child: ElevatedButton(
+                        onPressed: () => _ultimate(slot),
+                        style: ElevatedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          backgroundColor: const Color(0xFF6A3AB2),
+                          foregroundColor: Colors.white,
+                        ),
+                        child: Text(_ultLabel(match.localHero, slot)),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 6),
               ElevatedButton(
@@ -602,9 +630,34 @@ class _ArenaPainter extends CustomPainter {
       ));
     }
     for (final player in map.players) {
+      final destroyed = match.isCastleDestroyed(player.id);
       drawables.add(_Drawable(
         camera.worldToScreen(player.castle.centerX, player.castle.centerY, 0, size).dy,
-        (canvas) => _drawPrism(canvas, camera, size, player.castle, 6.0, Color(player.colorValue)),
+        (canvas) {
+          _drawPrism(
+            canvas,
+            camera,
+            size,
+            player.castle,
+            destroyed ? 1.0 : 6.0,
+            destroyed ? const Color(0xFF444444) : Color(player.colorValue),
+          );
+          if (destroyed) return;
+          final top = camera.worldToScreen(
+              player.castle.centerX, player.castle.centerY, 6.6, size);
+          const barWidth = 60.0;
+          final fraction = (match.castleHealthOf(player.id) /
+                  ArenaMatch.castleMaxHealth)
+              .clamp(0.0, 1.0);
+          final shielded = !match.isCastleVulnerable(player.id);
+          canvas.drawRect(
+              Rect.fromLTWH(top.dx - barWidth / 2, top.dy - 8, barWidth, 6),
+              Paint()..color = Colors.black54);
+          canvas.drawRect(
+              Rect.fromLTWH(top.dx - barWidth / 2, top.dy - 8, barWidth * fraction, 6),
+              Paint()
+                ..color = shielded ? Colors.blueGrey : Colors.orangeAccent);
+        },
       ));
     }
     for (final crystal in map.crystals) {
