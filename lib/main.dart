@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'game/audio/game_audio.dart';
 import 'game/auth/account_gate.dart';
 import 'game/auth/supabase_account_service.dart';
 import 'hero/hero_assets.dart';
@@ -9,7 +10,10 @@ import 'home/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final accountService = await SupabaseAccountService.initializeFromEnvironment();
+  GameAudio.instance = GameAudio();
+  await GameAudio.instance.loadPreferences();
+  final accountService =
+      await SupabaseAccountService.initializeFromEnvironment();
   await SystemChrome.setPreferredOrientations(const [
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,

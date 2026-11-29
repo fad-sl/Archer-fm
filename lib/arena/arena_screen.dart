@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../game/audio/game_audio.dart';
 import '../hero/hero3d.dart';
 import '../hero/hero_assets.dart';
 import '../hero/hero_viewer_screen.dart';
@@ -60,6 +61,13 @@ class _ArenaScreenState extends State<ArenaScreen>
 
   final List<String> _log = [];
 
+  // Crystal-destroyed notifications (plan: notify every player).
+  final Map<String, int> _crystalCounts = {};
+  String? _toast;
+  double _toastTimer = 0;
+  int _lastLocalHealth = -1;
+  bool _wasOver = false;
+
   @override
   void initState() {
     super.initState();
@@ -81,7 +89,9 @@ class _ArenaScreenState extends State<ArenaScreen>
       for (var i = 0; i < match.heroes.length; i++) {
         final state = match.heroes[i];
         final hero = Hero3D(state.heroId, height: 90);
-        hero.onSound = (_) {};
+        hero.onSound = identical(state, match.localHero)
+            ? (sound) => GameAudio.instance.effect(sound)
+            : (_) {};
         hero.onStrike = (step) => match.attackWithHero(state, step: step);
         hero.load().then((_) {
           if (mounted) setState(() {});
@@ -95,6 +105,11 @@ class _ArenaScreenState extends State<ArenaScreen>
         _terrain = terrain;
         _loading = false;
       });
+      for (final p in map.players) {
+        _crystalCounts[p.id] = match.aliveCrystalsCount(p.id);
+      }
+      _lastLocalHealth = match.localHero.health;
+      GameAudio.instance.startMusic();
       _ticker = createTicker(_onTick)..start();
     } catch (error) {
       if (!mounted) return;
@@ -107,6 +122,7 @@ class _ArenaScreenState extends State<ArenaScreen>
 
   @override
   void dispose() {
+    GameAudio.instance.stopMusic();
     _ticker?.dispose();
     for (final hero in _heroes.values) {
       hero.dispose();
@@ -134,6 +150,7 @@ class _ArenaScreenState extends State<ArenaScreen>
 
     _bots?.update(dt);
     match.update(Duration(microseconds: (dt * 1e6).round()));
+    _updateFeedback(match, dt);
 
     // Hero visual state.
     for (final state in match.heroes) {
@@ -190,6 +207,7 @@ class _ArenaScreenState extends State<ArenaScreen>
       if (view == null) continue;
       if (!_monsterDeathTimers.containsKey(unit.id)) {
         _monsterDeathTimers[unit.id] = 2.3;
+        GameAudio.instance.effect('hit', volume: 0.5);
         if (view.isReady && !view.isDead) view.takeHit(view.hp + 1);
       }
       if (view.isReady) view.update(dt);
@@ -344,11 +362,59 @@ class _ArenaScreenState extends State<ArenaScreen>
             ),
             _buildHud(map, match, size),
             _buildControls(match, size),
+            if (_toast != null)
+              Positioned(
+                top: 52,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    key: const ValueKey('arena-toast'),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC7A1F1F),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(_toast!,
+                        style: const TextStyle(color: Colors.white)),
+                  ),
+                ),
+              ),
             if (match.isOver) _buildResult(match),
           ],
         ),
       ),
     );
+  }
+
+  void _updateFeedback(ArenaMatch match, double dt) {
+    for (final p in match.map.players) {
+      final now = match.aliveCrystalsCount(p.id);
+      final before = _crystalCounts[p.id] ?? now;
+      if (now < before) {
+        final mine = p.id == match.localHero.ownerId;
+        _toast = mine
+            ? 'تحطمت إحدى بلوراتك! (بقي $now)'
+            : 'تحطمت بلورة للاعب ${p.id} (بقي $now)';
+        _toastTimer = 3;
+        GameAudio.instance.effect('boom');
+      }
+      _crystalCounts[p.id] = now;
+    }
+    if (_toastTimer > 0) {
+      _toastTimer -= dt;
+      if (_toastTimer <= 0) _toast = null;
+    }
+    final local = match.localHero;
+    if (_lastLocalHealth >= 0 && local.health < _lastLocalHealth) {
+      GameAudio.instance.effect(local.isAlive ? 'hurt' : 'death', volume: 0.7);
+    }
+    _lastLocalHealth = local.health;
+    if (match.isOver && !_wasOver) {
+      _wasOver = true;
+      GameAudio.instance.stopMusic();
+    }
   }
 
   static String _formatTime(Duration d) {

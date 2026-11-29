@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../arena/bots_match_setup_screen.dart';
 import '../game/match/match_loadout_screen.dart';
+import '../game/audio/game_audio.dart';
 import '../game/feedback/game_feedback_preferences.dart';
 import '../game/match/hero_armory_screen.dart';
 import '../game/auth/player_account_screen.dart';
@@ -38,8 +39,7 @@ class ArcherFmHomeScreen extends StatelessWidget {
               ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight -
-                      (compact ? 24 : 48),
+                  minHeight: constraints.maxHeight - (compact ? 24 : 48),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -112,10 +112,12 @@ class ArcherFmHomeScreen extends StatelessWidget {
                           _HomeAction(
                             icon: Icons.account_circle,
                             title: 'حساب اللاعب',
-                            subtitle: 'الملف الشخصي ورصيد العملات وسجل المباريات',
+                            subtitle:
+                                'الملف الشخصي ورصيد العملات وسجل المباريات',
                             onTap: () => _open(
                               context,
-                              PlayerAccountScreen(accountService: accountService!),
+                              PlayerAccountScreen(
+                                  accountService: accountService!),
                             ),
                           ),
                         _HomeAction(
@@ -212,6 +214,19 @@ class GameSettingsScreen extends StatefulWidget {
 
 class _GameSettingsScreenState extends State<GameSettingsScreen> {
   bool _hapticsEnabled = GameFeedbackPreferences.hapticsEnabled;
+  bool _musicEnabled = GameAudio.instance.musicEnabled;
+  bool _effectsEnabled = GameAudio.instance.effectsEnabled;
+
+  Future<void> _toggleMusic(bool enabled) async {
+    setState(() => _musicEnabled = enabled);
+    await GameAudio.instance.setMusicEnabled(enabled);
+  }
+
+  Future<void> _toggleEffects(bool enabled) async {
+    setState(() => _effectsEnabled = enabled);
+    await GameAudio.instance.setEffectsEnabled(enabled);
+    if (enabled) GameAudio.instance.effect('swish');
+  }
 
   Future<void> _toggleHaptics(bool enabled) async {
     GameFeedbackPreferences.hapticsEnabled = enabled;
@@ -234,7 +249,8 @@ class _GameSettingsScreenState extends State<GameSettingsScreen> {
             onChanged: _toggleHaptics,
             secondary: const Icon(Icons.vibration),
             title: const Text('الاهتزاز'),
-            subtitle: const Text('استجابة لمسية عند الهجوم والقدرات وتغيير الهدف والشراء'),
+            subtitle: const Text(
+                'استجابة لمسية عند الهجوم والقدرات وتغيير الهدف والشراء'),
           ),
           const Divider(),
           StatefulBuilder(
@@ -271,10 +287,21 @@ class _GameSettingsScreenState extends State<GameSettingsScreen> {
             },
           ),
           const Divider(),
-          const ListTile(
-            leading: Icon(Icons.volume_up_outlined),
-            title: Text('الصوت'),
-            subtitle: Text('لم يتم ربط ملفات الموسيقى والمؤثرات الصوتية بعد'),
+          SwitchListTile(
+            key: const ValueKey('settings-music'),
+            value: _musicEnabled,
+            onChanged: _toggleMusic,
+            secondary: const Icon(Icons.music_note_outlined),
+            title: const Text('الموسيقى'),
+            subtitle: const Text('موسيقى المعركة أثناء المباراة'),
+          ),
+          SwitchListTile(
+            key: const ValueKey('settings-effects'),
+            value: _effectsEnabled,
+            onChanged: _toggleEffects,
+            secondary: const Icon(Icons.volume_up_outlined),
+            title: const Text('المؤثرات الصوتية'),
+            subtitle: const Text('أصوات الضربات والانفجارات والإصابات'),
           ),
           const ListTile(
             leading: Icon(Icons.screen_rotation),

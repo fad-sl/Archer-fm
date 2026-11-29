@@ -12,6 +12,7 @@ dependencies:
   flutter_svg: ^2.2.0
   supabase_flutter: ^2.15.4
   shared_preferences: ^2.5.3
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -43,3 +44,4 @@ flutter:
     - assets/heroes/shadow/renders/atlases/
     - assets/monsters/legacy/
     - assets/audio/flame/
+    - assets/audio/music/

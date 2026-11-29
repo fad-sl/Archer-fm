@@ -44,7 +44,7 @@ void main() {
     expect(find.text('قوس الطاقة الخضراء'), findsOneWidget);
   });
 
-  testWidgets('settings expose a working haptics switch and no fake audio toggle', (
+  testWidgets('settings expose haptics, music and sound-effect switches', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 720);
@@ -57,11 +57,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('الاهتزاز'), findsOneWidget);
-    expect(find.text('الصوت'), findsOneWidget);
-    expect(
-      find.text('لم يتم ربط ملفات الموسيقى والمؤثرات الصوتية بعد'),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('settings-music')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-effects')), findsOneWidget);
     expect(find.text('لا توجد إعلانات داخل اللعبة'), findsOneWidget);
 
     final toggle = tester.widget<SwitchListTile>(
@@ -89,7 +86,8 @@ void main() {
     expect(GameFeedbackPreferences.hapticsEnabled, isTrue);
   });
 
-  testWidgets('movement sensitivity setting updates the live shared preference', (
+  testWidgets('movement sensitivity setting updates the live shared preference',
+      (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 720);
@@ -112,5 +110,4 @@ void main() {
 
     GameFeedbackPreferences.setMovementSensitivity(1.0);
   });
-
 }
