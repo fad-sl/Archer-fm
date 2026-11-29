@@ -400,7 +400,7 @@ class ArenaMatch {
     if (isCastleDestroyed(ownerId) || !isCastleVulnerable(ownerId)) {
       return false;
     }
-    final left = math.max(0.0, castleHealthOf(ownerId) - dmg);
+    final left = math.max(0.0, castleHealthOf(ownerId) - dmg).toDouble();
     castleHealth[ownerId] = left;
     if (left > 0) return false;
     addEvent('انهارت قلعة $ownerId');
