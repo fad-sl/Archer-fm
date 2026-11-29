@@ -39,7 +39,12 @@ class ArenaHeroState {
   final double spawnY;
   int get maxHealth => 100 + (level - 1) * 15;
 
-  static const double respawnDelay = 8.0;
+  static const double respawnDelay = 10.0;
+
+  /// Temporary protection after a respawn (plan: 5 seconds).
+  static const double respawnProtectionSeconds = 5.0;
+  double protectionRemaining = 0;
+  bool get isProtected => protectionRemaining > 0;
 
   double x;
   double y;
@@ -62,7 +67,7 @@ class ArenaHeroState {
     if (!amount.isFinite || amount < 0) {
       throw ArgumentError.value(amount, 'amount');
     }
-    if (!isAlive) return false;
+    if (!isAlive || isProtected) return false;
     health = math.max(0, health - amount.round());
     if (!isAlive) respawnRemaining = respawnDelay;
     return !isAlive;
@@ -73,6 +78,7 @@ class ArenaHeroState {
     x = spawnX;
     y = spawnY;
     respawnRemaining = 0;
+    protectionRemaining = respawnProtectionSeconds;
     path.clear();
     pathIndex = 0;
   }
@@ -116,14 +122,25 @@ class ArenaMatch {
     required this.map,
     MonsterCatalog? catalog,
     this.clock,
+    this.matchDuration = const Duration(minutes: 10),
+    String localHeroId = 'ranger',
   }) : catalog = catalog ?? defaultCatalog() {
+    if (!_heroIds.contains(localHeroId)) {
+      throw ArgumentError.value(localHeroId, 'localHeroId');
+    }
+    // The local player keeps the chosen hero; bots take the other heroes.
+    final heroOrder = [
+      localHeroId,
+      ..._heroIds.where((id) => id != localHeroId),
+    ];
     for (var i = 0; i < map.players.length; i++) {
       final player = map.players[i];
+      scores[player.id] = 0;
       heroes.add(ArenaHeroState(
         id: 'hero:${player.id}',
         ownerId: player.id,
         playerIndex: i,
-        heroId: _heroIds[i % _heroIds.length],
+        heroId: heroOrder[i % heroOrder.length],
         x: player.spawnX,
         y: player.spawnY,
         spawnX: player.spawnX,
@@ -220,7 +237,7 @@ class ArenaMatch {
   static const double heroMoveSpeed = 5.0;
   static const double heroAttackRange = 4.0;
   static const double heroDamage = 45.0;
-  static const double heroRespawnSeconds = 8.0;
+  static const double heroRespawnSeconds = ArenaHeroState.respawnDelay;
 
   static const double towerDamage = 28.0;
   static const double towerCooldownSeconds = 1.2;
@@ -372,23 +389,51 @@ class ArenaMatch {
   }
 
   String? winnerId;
+
+  /// Kept for the bots AI and older callers. Under the plan's rules a player
+  /// is never removed from the match: losing every crystal only drops the
+  /// castle, and the hero keeps fighting.
   final Set<String> eliminated = {};
   bool isEliminated(String ownerId) => eliminated.contains(ownerId);
 
-  static const double castleMaxHealth = 3000;
-  final Map<String, double> castleHealth = {};
-
-  double castleHealthOf(String ownerId) =>
-      castleHealth[ownerId] ?? castleMaxHealth;
-
-  bool isCastleDestroyed(String ownerId) => castleHealthOf(ownerId) <= 0;
-
-  bool isCastleVulnerable(String ownerId) {
-    final hearts =
-        map.crystalsOf(ownerId).where((c) => c.tier == 'heart').toList();
-    if (hearts.isEmpty) return aliveCrystalsCount(ownerId) == 0;
-    return !hearts.any((c) => c.isAlive);
+  /// Plan rule: match lengths of 10, 20, 30, 45 or 60 minutes.
+  static const List<int> allowedDurationsMinutes = [10, 20, 30, 45, 60];
+  final Duration matchDuration;
+  Duration elapsedMatch = Duration.zero;
+  Duration get remainingTime {
+    final left = matchDuration - elapsedMatch;
+    return left.isNegative ? Duration.zero : left;
   }
+
+  bool get isOver => winnerId != null;
+
+  /// Provisional score values until the owner approves the final table.
+  static const int scoreCrystal = 100;
+  static const int scoreHeroKill = 50;
+  static const int scoreMonsterKill = 10;
+  final Map<String, int> scores = {};
+  int scoreOf(String ownerId) => scores[ownerId] ?? 0;
+  void _addScore(String ownerId, int points) {
+    if (isOver || !scores.containsKey(ownerId)) return;
+    scores[ownerId] = scoreOf(ownerId) + points;
+  }
+
+  /// Players sorted by final ranking: score, then alive crystals.
+  List<String> get standings {
+    final ids = map.players.map((p) => p.id).toList();
+    ids.sort((a, b) {
+      final byScore = scoreOf(b).compareTo(scoreOf(a));
+      if (byScore != 0) return byScore;
+      return aliveCrystalsCount(b).compareTo(aliveCrystalsCount(a));
+    });
+    return ids;
+  }
+
+  /// The castle cannot be attacked directly: its crystals must fall first,
+  /// and the castle falls together with the last crystal.
+  bool isCastleDestroyed(String ownerId) => aliveCrystalsCount(ownerId) == 0;
+
+  bool isCastleVulnerable(String ownerId) => false;
 
   double _distToRect(ArenaRect r, double x, double y) {
     final dx = math.max(math.max(r.left - x, 0.0), x - r.right);
@@ -396,24 +441,15 @@ class ArenaMatch {
     return math.sqrt(dx * dx + dy * dy);
   }
 
-  bool damageCastle(ArenaHeroState attacker, String ownerId, double dmg) {
-    if (isCastleDestroyed(ownerId) || !isCastleVulnerable(ownerId)) {
-      return false;
-    }
-    final left = math.max(0.0, castleHealthOf(ownerId) - dmg).toDouble();
-    castleHealth[ownerId] = left;
-    if (left > 0) return false;
-    addEvent('انهارت قلعة $ownerId');
-    grantXp(attacker, 100);
-    return true;
-  }
+  /// Castles take no direct damage under the plan's rules.
+  bool damageCastle(ArenaHeroState attacker, String ownerId, double dmg) =>
+      false;
 
   (double, double)? nearestEnemyObjective(ArenaHeroState hero) {
     (double, double)? best;
     var bestD = double.infinity;
     for (final c in map.crystals) {
       if (!c.isAlive || c.ownerId == hero.ownerId) continue;
-      if (eliminated.contains(c.ownerId)) continue;
       final dx = c.x - hero.x, dy = c.y - hero.y;
       final d2 = dx * dx + dy * dy;
       if (d2 < bestD) {
@@ -421,41 +457,35 @@ class ArenaMatch {
         best = (c.x, c.y);
       }
     }
-    for (final p in map.players) {
-      if (p.id == hero.ownerId || eliminated.contains(p.id)) continue;
-      if (isCastleDestroyed(p.id) || !isCastleVulnerable(p.id)) continue;
-      final px = hero.x.clamp(p.castle.left, p.castle.right).toDouble();
-      final py = hero.y.clamp(p.castle.bottom, p.castle.top).toDouble();
-      final dx = px - hero.x, dy = py - hero.y;
-      final d2 = dx * dx + dy * dy;
-      if (d2 < bestD) {
-        bestD = d2;
-        best = (px, py);
-      }
-    }
     return best;
   }
+
+  final Set<String> _fallenCastles = {};
 
   void _checkWinner() {
     if (winnerId != null) return;
     for (final player in map.players) {
-      if (eliminated.contains(player.id)) continue;
+      if (_fallenCastles.contains(player.id)) continue;
       if (!isCastleDestroyed(player.id)) continue;
-      eliminated.add(player.id);
-      for (final h in heroes) {
-        if (h.ownerId == player.id) {
-          h.health = 0;
-          h.respawnRemaining = 1e9;
-        }
-      }
-      addEvent('سقطت قلعة ${player.id} وخرج من اللعبة');
+      _fallenCastles.add(player.id);
+      addEvent('سقطت قلعة ${player.id}');
     }
-    final remaining =
-        map.players.where((p) => !eliminated.contains(p.id)).toList();
-    if (remaining.length == 1) {
-      winnerId = remaining.first.id;
-      addEvent('فاز ${remaining.first.id}!');
+    final holders = map.players
+        .where((p) => aliveCrystalsCount(p.id) > 0)
+        .map((p) => p.id)
+        .toList();
+    if (holders.length == 1) {
+      _finish(holders.first, 'آخر لاعب يملك بلورات');
+      return;
     }
+    if (elapsedMatch >= matchDuration || holders.isEmpty) {
+      _finish(standings.first, 'انتهى الوقت');
+    }
+  }
+
+  void _finish(String winner, String reason) {
+    winnerId = winner;
+    addEvent('فاز $winner ($reason)');
   }
 
   void addEvent(String message) {
@@ -467,9 +497,15 @@ class ArenaMatch {
   void update(Duration elapsed) {
     if (_disposed) throw StateError('ArenaMatch was disposed.');
     if (elapsed.isNegative) throw ArgumentError.value(elapsed, 'elapsed');
-    if (elapsed == Duration.zero) return;
+    if (elapsed == Duration.zero || isOver) return;
     final seconds = elapsed.inMicroseconds / 1e6;
     _now = _now.add(elapsed);
+    elapsedMatch += elapsed;
+    for (final h in heroes) {
+      if (h.protectionRemaining > 0) {
+        h.protectionRemaining = math.max(0, h.protectionRemaining - seconds);
+      }
+    }
 
     _syncDestroyedCrystals();
     _updateHeroRespawns(seconds);
@@ -491,7 +527,7 @@ class ArenaMatch {
 
   void _updateHeroRespawns(double seconds) {
     for (final hero in heroes) {
-      if (hero.isAlive || eliminated.contains(hero.ownerId)) continue;
+      if (hero.isAlive) continue;
       hero.respawnRemaining -= seconds;
       if (hero.respawnRemaining <= 0) {
         hero.respawn();
@@ -828,7 +864,10 @@ class ArenaMatch {
       final dx = unit.positionX - cx, dy = unit.positionY - cy;
       if (dx * dx + dy * dy > r2) continue;
       hits++;
-      if (unit.applyDamage(dmg)) grantXp(hero, _xpForMonster(unit));
+      if (unit.applyDamage(dmg)) {
+        grantXp(hero, _xpForMonster(unit));
+        _addScore(hero.ownerId, scoreMonsterKill);
+      }
     }
     for (final other in heroes) {
       if (other.ownerId == hero.ownerId || !other.isAlive) continue;
@@ -837,6 +876,7 @@ class ArenaMatch {
       hits++;
       if (other.applyDamage(dmg)) {
         grantXp(hero, 50);
+        _addScore(hero.ownerId, scoreHeroKill);
         addEvent('أسقط ${hero.ownerId} البطل ${other.ownerId}');
       }
     }
@@ -848,6 +888,7 @@ class ArenaMatch {
       if (c.applyDamage(dmg)) {
         _onCrystalDestroyed(c);
         grantXp(hero, 40);
+        _addScore(hero.ownerId, scoreCrystal);
       }
     }
     for (final p in map.players) {
@@ -924,6 +965,7 @@ class ArenaMatch {
     if (monster != null) {
       if (monster.applyDamage(dmg)) {
         grantXp(hero, _xpForMonster(monster));
+        _addScore(hero.ownerId, scoreMonsterKill);
         addEvent('أسقط البطل ${campLabelForUnit(monster)}');
       }
       return true;
@@ -931,6 +973,7 @@ class ArenaMatch {
     if (enemy != null) {
       if (enemy.applyDamage(dmg)) {
         grantXp(hero, 50);
+        _addScore(hero.ownerId, scoreHeroKill);
         addEvent('أسقط ${hero.ownerId} البطل ${enemy.ownerId}');
       }
       return true;
@@ -939,6 +982,7 @@ class ArenaMatch {
       if (crystal.applyDamage(dmg)) {
         _onCrystalDestroyed(crystal);
         grantXp(hero, 40);
+        _addScore(hero.ownerId, scoreCrystal);
       }
       return true;
     }

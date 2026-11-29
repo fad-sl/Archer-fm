@@ -6,3 +6,4 @@ analyzer:
     - tools/arena_3d_spike/**
     - build/**
     - android/**
+    - web/**

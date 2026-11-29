@@ -116,7 +116,8 @@ class ArenaTower {
 }
 
 class ArenaObstacle {
-  const ArenaObstacle({required this.id, required this.ownerId, required this.rect});
+  const ArenaObstacle(
+      {required this.id, required this.ownerId, required this.rect});
 
   final String id;
   final String ownerId;
@@ -312,7 +313,9 @@ class ArenaMap {
   }) {
     final data = jsonDecode(jsonText) as Map<String, dynamic>;
     final declared = (data['size'] as List).cast<num>();
-    if (declared.length != 2 || declared[0].toInt() != size || declared[1].toInt() != size) {
+    if (declared.length != 2 ||
+        declared[0].toInt() != size ||
+        declared[1].toInt() != size) {
       throw FormatException('Arena map size must be 96x96; got $declared.');
     }
 
@@ -321,7 +324,8 @@ class ArenaMap {
         .map((line) => line.split(''))
         .toList(growable: false);
     if (gridRows.length != size) {
-      throw FormatException('nav_grid.txt has ${gridRows.length} rows, expected $size.');
+      throw FormatException(
+          'nav_grid.txt has ${gridRows.length} rows, expected $size.');
     }
     for (var row = 0; row < size; row++) {
       if (gridRows[row].length != size) {
@@ -334,10 +338,14 @@ class ArenaMap {
     final heightRows = const LineSplitter()
         .convert(heightMapCsv.trim())
         .where((line) => line.trim().isNotEmpty)
-        .map((line) => line.split(',').map((v) => double.parse(v.trim())).toList(growable: false))
+        .map((line) => line
+            .split(',')
+            .map((v) => double.parse(v.trim()))
+            .toList(growable: false))
         .toList(growable: false);
     if (heightRows.length != size) {
-      throw FormatException('height_map.csv has ${heightRows.length} rows, expected $size.');
+      throw FormatException(
+          'height_map.csv has ${heightRows.length} rows, expected $size.');
     }
     for (var row = 0; row < size; row++) {
       if (heightRows[row].length != size) {
@@ -350,7 +358,8 @@ class ArenaMap {
     final players = <ArenaPlayer>[];
     final crystals = <ArenaCrystal>[];
     final towers = <ArenaTower>[];
-    for (final rawPlayer in (data['players'] as List).cast<Map<String, dynamic>>()) {
+    for (final rawPlayer
+        in (data['players'] as List).cast<Map<String, dynamic>>()) {
       final id = rawPlayer['id'] as String;
       final spawn = (rawPlayer['spawn'] as List).cast<num>();
       players.add(ArenaPlayer(
@@ -362,7 +371,8 @@ class ArenaMap {
         spawnY: spawn[1].toDouble(),
         cameraYawDeg: (rawPlayer['cameraYawDeg'] as num).toInt(),
       ));
-      for (final rawCrystal in (rawPlayer['crystals'] as List).cast<Map<String, dynamic>>()) {
+      for (final rawCrystal
+          in (rawPlayer['crystals'] as List).cast<Map<String, dynamic>>()) {
         crystals.add(ArenaCrystal(
           id: rawCrystal['id'] as String,
           ownerId: id,
@@ -373,7 +383,8 @@ class ArenaMap {
           maxHealth: (rawCrystal['hp'] as num).toDouble(),
         ));
       }
-      for (final rawTower in (rawPlayer['towers'] as List).cast<Map<String, dynamic>>()) {
+      for (final rawTower
+          in (rawPlayer['towers'] as List).cast<Map<String, dynamic>>()) {
         towers.add(ArenaTower(
           id: rawTower['id'] as String,
           ownerId: id,
@@ -392,7 +403,8 @@ class ArenaMap {
           );
         }).toList(growable: false);
 
-    final camps = (data['camps'] as List).cast<Map<String, dynamic>>().map((item) {
+    final camps =
+        (data['camps'] as List).cast<Map<String, dynamic>>().map((item) {
       return ArenaCamp(
         id: item['id'] as String,
         type: _parseCampType(item['type'] as String),
@@ -405,7 +417,8 @@ class ArenaMap {
       );
     }).toList(growable: false);
 
-    final points = (data['points'] as List).cast<Map<String, dynamic>>().map((item) {
+    final points =
+        (data['points'] as List).cast<Map<String, dynamic>>().map((item) {
       return ArenaControlPoint(
         id: item['id'] as String,
         x: (item['x'] as num).toDouble(),
@@ -414,7 +427,8 @@ class ArenaMap {
       );
     }).toList(growable: false);
 
-    final bridges = (data['bridges'] as List).cast<Map<String, dynamic>>().map((item) {
+    final bridges =
+        (data['bridges'] as List).cast<Map<String, dynamic>>().map((item) {
       final center = (item['center'] as List).cast<num>();
       return ArenaBridge(
         id: item['id'] as String,
@@ -472,7 +486,8 @@ class ArenaMap {
       movementCosts[charAt(cell.col, cell.row)] ?? double.infinity;
 
   bool blocksShot(ArenaCell cell) =>
-      !insideCell(cell) || shotBlockingChars.contains(charAt(cell.col, cell.row));
+      !insideCell(cell) ||
+      shotBlockingChars.contains(charAt(cell.col, cell.row));
 
   bool blocksShotAt(double x, double y) => blocksShot(worldToCell(x, y));
 
@@ -488,7 +503,8 @@ class ArenaMap {
         halfExtent - cell.row - 0.5,
       );
 
-  (double, double) cellCorner(int col, int row, {bool right = false, bool top = false}) {
+  (double, double) cellCorner(int col, int row,
+      {bool right = false, bool top = false}) {
     // Cell (col,row) covers x in [col-48, col-47], y in [47-row, 48-row].
     final x = col - halfExtent + (right ? 1.0 : 0.0);
     final y = halfExtent - row - (top ? 0.0 : 1.0);
@@ -534,7 +550,8 @@ class ArenaMap {
   /// Eight directions are allowed, diagonal corner cutting is forbidden, and
   /// blocked cells (water, walls, rocks, castles, towers, intact crystals) are
   /// never entered. The returned list includes both start and goal cells.
-  List<ArenaCell> findPath(ArenaCell start, ArenaCell goal, {int maxExpanded = 20000}) {
+  List<ArenaCell> findPath(ArenaCell start, ArenaCell goal,
+      {int maxExpanded = 20000}) {
     if (!walkableCell(start) || !walkableCell(goal)) return const [];
 
     double heuristic(ArenaCell cell) {
@@ -547,7 +564,9 @@ class ArenaMap {
 
     final open = SplayTreeSet<ArenaPathNode>((a, b) {
       final byCost = a.priority.compareTo(b.priority);
-      return byCost != 0 ? byCost : a.cell.row * size + a.cell.col - (b.cell.row * size + b.cell.col);
+      return byCost != 0
+          ? byCost
+          : a.cell.row * size + a.cell.col - (b.cell.row * size + b.cell.col);
     });
     final costs = <ArenaCell, double>{start: 0};
     final cameFrom = <ArenaCell, ArenaCell>{};
@@ -579,11 +598,14 @@ class ArenaMap {
           // A diagonal step may not cut through either orthogonal corner.
           if (dc != 0 &&
               dr != 0 &&
-              (!walkableCell(ArenaCell(current.cell.col + dc, current.cell.row)) ||
-                  !walkableCell(ArenaCell(current.cell.col, current.cell.row + dr)))) {
+              (!walkableCell(
+                      ArenaCell(current.cell.col + dc, current.cell.row)) ||
+                  !walkableCell(
+                      ArenaCell(current.cell.col, current.cell.row + dr)))) {
             continue;
           }
-          final step = (dc != 0 && dr != 0 ? math.sqrt2 : 1.0) * movementCost(next);
+          final step =
+              (dc != 0 && dr != 0 ? math.sqrt2 : 1.0) * movementCost(next);
           final tentative = current.cost + step;
           final previous = costs[next];
           if (previous != null && tentative >= previous) continue;

@@ -16,9 +16,18 @@ import 'arena_map.dart';
 import 'arena_match.dart';
 
 class ArenaScreen extends StatefulWidget {
-  const ArenaScreen({super.key, this.loaderFactory});
+  const ArenaScreen({
+    super.key,
+    this.loaderFactory,
+    this.localHeroId = 'ranger',
+    this.matchDuration = const Duration(minutes: 10),
+  });
 
   final HeroLoaderFactory? loaderFactory;
+
+  /// Hero chosen before the match; kept for the whole match.
+  final String localHeroId;
+  final Duration matchDuration;
 
   @override
   State<ArenaScreen> createState() => _ArenaScreenState();
@@ -44,7 +53,6 @@ class _ArenaScreenState extends State<ArenaScreen>
   Offset _stick = Offset.zero;
   Offset _stickOrigin = Offset.zero;
   bool _stickActive = false;
-  bool _attackCooldownReady = true;
   double _attackCooldown = 0;
 
   String? _error;
@@ -61,7 +69,11 @@ class _ArenaScreenState extends State<ArenaScreen>
   Future<void> _load() async {
     try {
       final map = await ArenaMap.load();
-      final match = ArenaMatch(map: map);
+      final match = ArenaMatch(
+        map: map,
+        localHeroId: widget.localHeroId,
+        matchDuration: widget.matchDuration,
+      );
       _bots = ArenaBots(match);
       _camera.targetX = match.localHero.x;
       _camera.targetY = match.localHero.y;
@@ -119,7 +131,6 @@ class _ArenaScreenState extends State<ArenaScreen>
           Duration(microseconds: (dt * 1e6).round()));
     }
     _attackCooldown = math.max(0, _attackCooldown - dt);
-    _attackCooldownReady = _attackCooldown <= 0;
 
     _bots?.update(dt);
     match.update(Duration(microseconds: (dt * 1e6).round()));
@@ -333,24 +344,95 @@ class _ArenaScreenState extends State<ArenaScreen>
             ),
             _buildHud(map, match, size),
             _buildControls(match, size),
-            if (match.winnerId != null ||
-                match.isEliminated(match.localHero.ownerId))
-              Positioned.fill(
-                child: Container(
-                  color: Colors.black54,
-                  child: Center(
-                    child: Text(
-                      match.winnerId == match.localHero.ownerId
-                          ? 'فزت!'
-                          : (match.winnerId != null
-                              ? 'فاز ${match.winnerId}'
-                              : 'خسرت'),
-                      style: const TextStyle(color: Colors.white, fontSize: 32),
+            if (match.isOver) _buildResult(match),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _formatTime(Duration d) {
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final sec = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$sec';
+  }
+
+  Future<void> _confirmExit() async {
+    final match = _match;
+    if (match == null || match.isOver) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('الخروج من المباراة؟'),
+          content: const Text('الخروج من مباراة جارية يُحسب خسارة.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('متابعة اللعب'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('خروج'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (leave == true && mounted) Navigator.of(context).maybePop();
+  }
+
+  Widget _buildResult(ArenaMatch match) {
+    final local = match.localHero.ownerId;
+    final won = match.winnerId == local;
+    final standings = match.standings;
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black87,
+        alignment: Alignment.center,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                won ? 'فزت!' : 'خسرت',
+                key: const ValueKey('arena-result-title'),
+                style: TextStyle(
+                  color: won ? const Color(0xFFFFC857) : Colors.white,
+                  fontSize: 34,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text('الفائز: ${match.winnerId}',
+                  style: const TextStyle(color: Colors.white70)),
+              const SizedBox(height: 12),
+              for (var i = 0; i < standings.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text(
+                    '${i + 1}. ${standings[i]}${standings[i] == local ? ' (أنت)' : ''}'
+                    ' · ${match.scoreOf(standings[i])} نقطة'
+                    ' · ${match.aliveCrystalsCount(standings[i])} بلورات',
+                    style: TextStyle(
+                      color: standings[i] == local
+                          ? const Color(0xFF9CCFB0)
+                          : Colors.white,
                     ),
                   ),
                 ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const ValueKey('arena-result-exit'),
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('العودة للقائمة'),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -376,7 +458,7 @@ class _ArenaScreenState extends State<ArenaScreen>
               child: Text(
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                '${map.name} · بلورات ${hero.ownerId}: $crystals/7 · قلعة: ${match.castleHealthOf(hero.ownerId).round()} · HP: ${hero.health}/${hero.maxHealth} · لفل ${hero.level}',
+                '⏱ ${_formatTime(match.remainingTime)} · نقاط: ${match.scoreOf(hero.ownerId)} · بلورات: $crystals/7 · HP: ${hero.health}/${hero.maxHealth} · لفل ${hero.level}${hero.isProtected ? ' · محمي' : ''}',
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
@@ -395,6 +477,17 @@ class _ArenaScreenState extends State<ArenaScreen>
                 'وحوش: ${match.liveMonsters.length} · ${_log.isEmpty ? 'جاهز' : _log.first}',
                 style: const TextStyle(color: Colors.white, fontSize: 11),
               ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Material(
+            color: Colors.black54,
+            shape: const CircleBorder(),
+            child: IconButton(
+              key: const ValueKey('arena-exit'),
+              tooltip: 'خروج',
+              onPressed: _confirmExit,
+              icon: const Icon(Icons.close, color: Colors.white),
             ),
           ),
         ],
@@ -689,17 +782,14 @@ class _ArenaPainter extends CustomPainter {
               player.castle.centerX, player.castle.centerY, 6.6, size);
           const barWidth = 60.0;
           final fraction =
-              (match.castleHealthOf(player.id) / ArenaMatch.castleMaxHealth)
-                  .clamp(0.0, 1.0);
-          final shielded = !match.isCastleVulnerable(player.id);
+              (match.aliveCrystalsCount(player.id) / 7).clamp(0.0, 1.0);
           canvas.drawRect(
               Rect.fromLTWH(top.dx - barWidth / 2, top.dy - 8, barWidth, 6),
               Paint()..color = Colors.black54);
           canvas.drawRect(
               Rect.fromLTWH(
                   top.dx - barWidth / 2, top.dy - 8, barWidth * fraction, 6),
-              Paint()
-                ..color = shielded ? Colors.blueGrey : Colors.orangeAccent);
+              Paint()..color = Color(player.colorValue));
         },
       ));
     }
