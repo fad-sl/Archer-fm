@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../game/inventory/equipment.dart';
 import '../game/inventory/inventory_controller.dart';
 import '../hero/hero_assets.dart';
 import '../monsters/monster_models.dart';
@@ -41,11 +42,13 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
     var heroLevel = 1;
     var carryBonus = 0;
     var monsterLevels = <MonsterType, int>{};
+    String? weaponId;
     try {
       final inv = await InventoryController.instance.load();
       gearHealth = inv.heroGearHealth(_heroId);
       gearAttack = inv.heroGearAttack(_heroId);
       heroLevel = inv.heroLevel(_heroId);
+      weaponId = inv.equippedItem(_heroId, EquipmentSlot.weapon)?.templateId;
       carryBonus = inv.carryBonus;
       monsterLevels = {
         for (final t in MonsterType.values) t: inv.monsterLevel(t.name),
@@ -64,6 +67,7 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
           gearAttack: gearAttack,
           army: Map.of(_army),
           heroLevel: heroLevel,
+          weaponId: weaponId,
           carryBonus: carryBonus,
           monsterLevels: monsterLevels,
         ),

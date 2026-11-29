@@ -34,7 +34,11 @@ class ArenaScreen extends StatefulWidget {
     this.carryBonus = 0,
     this.monsterLevels = const {},
     this.heroLevel = 1,
+    this.weaponId,
   });
+
+  /// Equipped weapon id from the equipment page (null = starting weapon).
+  final String? weaponId;
 
   /// Permanent hero level (fixed for the whole match).
   final int heroLevel;
@@ -120,7 +124,8 @@ class _ArenaScreenState extends State<ArenaScreen>
               score: score,
               won: won,
               heroId: hero.heroId,
-              heroXpEarned: hero.xp));
+              heroXpEarned: hero.xp,
+              chestsFound: match.chestsCollected[hero.ownerId] ?? 0));
       if (mounted) setState(() => _reward = reward);
     } catch (error) {
       debugPrint('Match reward failed: $error');
@@ -146,6 +151,7 @@ class _ArenaScreenState extends State<ArenaScreen>
         localCarryBonus: widget.carryBonus,
         localMonsterLevels: widget.monsterLevels,
         localHeroLevel: widget.heroLevel,
+        localWeaponId: widget.weaponId,
       );
       _bots = ArenaBots(match);
       _camera.targetX = match.localHero.x;
@@ -683,7 +689,7 @@ class _ArenaScreenState extends State<ArenaScreen>
                         color: Color(0xFFFFC857), fontWeight: FontWeight.w700)),
                 if (_reward!.chest != null) ...[
                   const SizedBox(height: 4),
-                  const Text('صندوق الفوز:',
+                  const Text('محتوى الصناديق:',
                       style: TextStyle(color: Colors.white)),
                   ChestRewardList(reward: _reward!.chest!),
                 ],
@@ -737,7 +743,7 @@ class _ArenaScreenState extends State<ArenaScreen>
               child: Text(
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                'وحوش: ${match.liveMonsters.length} · ${_log.isEmpty ? 'جاهز' : _log.first}',
+                '${match.localHero.weaponNameAr} · ${_log.isEmpty ? 'جاهز' : _log.first}',
                 style: const TextStyle(color: Colors.white, fontSize: 11),
               ),
             ),
@@ -1161,6 +1167,14 @@ class _ArenaPainter extends CustomPainter {
         },
       ));
     }
+    for (final chest in match.mapChests) {
+      final c = camera.worldToScreen(chest.x, chest.y, 0, size);
+      canvas.drawRect(Rect.fromCenter(center: c, width: 14, height: 10),
+          Paint()..color = const Color(0xFF8B5A2B));
+      canvas.drawRect(
+          Rect.fromCenter(center: c.translate(0, -3), width: 14, height: 3),
+          Paint()..color = const Color(0xFFFFC857));
+    }
     final ownerColors = {
       for (final p in map.players) p.id: Color(p.colorValue),
     };
@@ -1234,6 +1248,23 @@ class _ArenaPainter extends CustomPainter {
           canvas.translate(screen.dx - heroSize / 2, screen.dy - heroSize);
           hero.paint(canvas);
           canvas.restore();
+          // Plan: names above heroes in each player's colour.
+          final name = TextPainter(
+            text: TextSpan(
+              text: state.ownerId == localOwner
+                  ? 'أنت'
+                  : 'بوت ${state.ownerId.substring(1)}',
+              style: TextStyle(
+                color: ownerColors[state.ownerId] ?? Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                shadows: const [Shadow(blurRadius: 2)],
+              ),
+            ),
+            textDirection: TextDirection.rtl,
+          )..layout();
+          name.paint(
+              canvas, Offset(screen.dx - name.width / 2, screen.dy - 66));
           // health bar
           final barWidth = 28.0;
           canvas.drawRect(

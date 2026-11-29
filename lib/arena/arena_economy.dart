@@ -58,6 +58,15 @@ class ResourcePile {
   double age = 0;
 }
 
+/// A chest lying on the map; picked up by walking over it. Its contents
+/// (equipment and weapons only) are opened after the match.
+class MapChest {
+  MapChest(this.id, this.x, this.y);
+  final String id;
+  final double x;
+  final double y;
+}
+
 /// Lingering damage/control effects from abilities (plan: burn and poison
 /// stack; freeze and stun temporarily disable the target).
 enum StatusKind { burn, poison, freeze, stun }
@@ -99,6 +108,13 @@ class ArenaBalance {
   static const int maxPilesPerMine = 4;
   static const double pileLifetimeSeconds = 75;
   static const double pickupRadius = 1.6;
+
+  // Random extras on the map
+  static const double wildResourceSeconds = 25;
+  static const int wildResourceAmount = 30;
+  static const int maxWildPiles = 6;
+  static const double chestSpawnSeconds = 90;
+  static const int maxMapChests = 2;
 
   // Army
   static const int startingArmySize = 20;

@@ -46,7 +46,8 @@ class ArenaBots {
       }
       _think[hero.id] = 1.2 + _random.nextDouble() * 0.6;
 
-      final goal = _nearestPile(hero, 10) ??
+      final goal = _nearestChest(hero, 15) ??
+          _nearestPile(hero, 10) ??
           _nearestUnownedMine(hero, 32) ??
           match.nearestEnemyObjective(hero);
       if (goal == null) continue;
@@ -94,13 +95,15 @@ class ArenaBots {
         used = match.ultimateWithHero(hero, slot);
       }
       if (!used) match.attackWithHero(hero);
-      _cooldown[hero.id] = 0.6;
+      _cooldown[hero.id] = math.max(0.35, hero.weaponCooldown);
     }
   }
 
   void _swingIfInRange(ArenaHeroState hero) {
     if ((_cooldown[hero.id] ?? 0) > 0) return;
-    if (match.attackWithHero(hero)) _cooldown[hero.id] = 0.6;
+    if (match.attackWithHero(hero)) {
+      _cooldown[hero.id] = math.max(0.35, hero.weaponCooldown);
+    }
   }
 
   ArenaHeroState? _nearestEnemyHero(ArenaHeroState hero, double radius) {
@@ -130,6 +133,20 @@ class ArenaBots {
       if (d2 < bestD) {
         bestD = d2;
         best = (pile.x, pile.y);
+      }
+    }
+    return best;
+  }
+
+  (double, double)? _nearestChest(ArenaHeroState hero, double radius) {
+    (double, double)? best;
+    var bestD = radius * radius;
+    for (final chest in match.mapChests) {
+      final dx = chest.x - hero.x, dy = chest.y - hero.y;
+      final d2 = dx * dx + dy * dy;
+      if (d2 < bestD) {
+        bestD = d2;
+        best = (chest.x, chest.y);
       }
     }
     return best;

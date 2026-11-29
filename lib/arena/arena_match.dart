@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../game/heroes/hero_roster.dart';
 import '../monsters/monster_army.dart';
 import '../monsters/monster_combat.dart';
 import '../monsters/monster_combat_resolver.dart';
@@ -45,6 +46,15 @@ class ArenaHeroState {
   /// Bonuses from equipped permanent gear (equal for bots: zero).
   int gearHealth = 0;
   int gearAttack = 0;
+
+  /// Equipped weapon (plan: weapons differ in damage, range, attack speed
+  /// and target count; all can attack while moving).
+  String weaponId = '';
+  String weaponNameAr = '';
+  double weaponMultiplier = 1;
+  double weaponRange = 4;
+  double weaponCooldown = 0.6;
+  int weaponTargets = 1;
 
   /// Fractional damage-over-time carried between ticks.
   double pendingDamage = 0;
@@ -143,7 +153,10 @@ class ArenaMatch {
     int localCarryBonus = 0,
     Map<MonsterType, int> localMonsterLevels = const {},
     int localHeroLevel = 1,
-  }) : catalog = catalog ?? defaultCatalog() {
+    String? localWeaponId,
+    math.Random? random,
+  })  : catalog = catalog ?? defaultCatalog(),
+        _random = random ?? math.Random() {
     final army = localArmy ?? ArenaBalance.defaultArmy;
     final armySize = army.values.fold<int>(0, (a, b) => a + b);
     if (armySize != ArenaBalance.startingArmySize ||
@@ -185,6 +198,7 @@ class ArenaMatch {
       h
         ..level = level
         ..health = h.maxHealth;
+      equipWeapon(h, identical(h, heroes.first) ? localWeaponId : null);
     }
     localHero
       ..gearHealth = math.max(0, localGearHealth)
@@ -537,6 +551,69 @@ class ArenaMatch {
           unit.positionY = ny;
         }
       }
+    }
+  }
+
+  // ---- Random extra resources and chests (plan) ----
+  final math.Random _random;
+  final List<MapChest> mapChests = [];
+  final Map<String, int> chestsCollected = {};
+  double _wildTimer = 20;
+  double _chestTimer = 60;
+  int _chestSeq = 0;
+
+  (double, double)? _randomOpenSpot() {
+    for (var attempt = 0; attempt < 30; attempt++) {
+      final x = (_random.nextDouble() * 2 - 1) * 40;
+      final y = (_random.nextDouble() * 2 - 1) * 40;
+      if (!map.walkableAt(x, y) || !_clearOfMines(x, y)) continue;
+      final tooCloseToCastle = map.players.any((p) {
+        final dx = p.castle.centerX - x, dy = p.castle.centerY - y;
+        return dx * dx + dy * dy < 12 * 12;
+      });
+      if (!tooCloseToCastle) return (x, y);
+    }
+    return null;
+  }
+
+  void _updateWildSpawns(double seconds) {
+    _wildTimer -= seconds;
+    if (_wildTimer <= 0) {
+      _wildTimer = ArenaBalance.wildResourceSeconds;
+      final spot = _randomOpenSpot();
+      if (spot != null &&
+          piles.where((p) => p.mineId == 'wild').length <
+              ArenaBalance.maxWildPiles) {
+        piles.add(ResourcePile(
+            id: 'pile${_pileSeq++}',
+            x: spot.$1,
+            y: spot.$2,
+            amount: ArenaBalance.wildResourceAmount,
+            mineId: 'wild'));
+      }
+    }
+    _chestTimer -= seconds;
+    if (_chestTimer <= 0) {
+      _chestTimer = ArenaBalance.chestSpawnSeconds;
+      final spot = _randomOpenSpot();
+      if (spot != null && mapChests.length < ArenaBalance.maxMapChests) {
+        mapChests.add(MapChest('chest${_chestSeq++}', spot.$1, spot.$2));
+        addEvent('ظهر صندوق على الخريطة!');
+      }
+    }
+    for (final hero in heroes) {
+      if (!hero.isAlive) continue;
+      mapChests.removeWhere((c) {
+        final dx = c.x - hero.x, dy = c.y - hero.y;
+        if (dx * dx + dy * dy >
+            ArenaBalance.pickupRadius * ArenaBalance.pickupRadius) {
+          return false;
+        }
+        chestsCollected[hero.ownerId] =
+            (chestsCollected[hero.ownerId] ?? 0) + 1;
+        addEvent('${hero.ownerId} التقط صندوقاً');
+        return true;
+      });
     }
   }
 
@@ -1007,6 +1084,7 @@ class ArenaMatch {
     _updateHeroPaths(seconds);
     _updateTowers(seconds);
     _updateMines(seconds);
+    _updateWildSpawns(seconds);
     _updatePiles(seconds);
     _updateStatusEffects(seconds);
     _updateFog(seconds);
@@ -1243,12 +1321,41 @@ class ArenaMatch {
   /// Cumulative XP required to reach [level] (level 1 = 0).
   static int xpToReach(int level) => 6 * (level - 1) * (level - 1);
 
+  static const Map<HeroWeaponRange, double> weaponRanges = {
+    HeroWeaponRange.melee: 2.6,
+    HeroWeaponRange.reach: 3.6,
+    HeroWeaponRange.ranged: 6.0,
+  };
+
+  /// Weapons that strike several targets per hit.
+  static const Map<String, int> weaponTargetCounts = {
+    'ranger_twinshot': 2,
+    'flame_dualblades': 2,
+    'shadow_twinfangs': 2,
+    'storm_halberd': 3,
+  };
+
+  /// Applies a weapon of the hero's own roster; unknown or foreign weapons
+  /// fall back to the hero's starting weapon.
+  void equipWeapon(ArenaHeroState hero, String? weaponId) {
+    final def = archerFmHeroes.firstWhere((d) => d.id.name == hero.heroId);
+    final weapon = def.weapons
+        .firstWhere((w) => w.id == weaponId, orElse: () => def.weapons.first);
+    hero
+      ..weaponId = weapon.id
+      ..weaponNameAr = weapon.nameAr
+      ..weaponMultiplier = weapon.damageMultiplier
+      ..weaponRange = weaponRanges[weapon.range]!
+      ..weaponCooldown = weapon.cooldownMs / 1000
+      ..weaponTargets = weaponTargetCounts[weapon.id] ?? 1;
+  }
+
   double damageScale(ArenaHeroState hero) =>
       1 + 0.03 * (hero.level - 1) + hero.gearAttack / 100;
 
   /// Basic-attack reach. Provisional: identical for every hero until the
   /// owner approves per-weapon ranges.
-  double rangeFor(ArenaHeroState hero) => heroAttackRange;
+  double rangeFor(ArenaHeroState hero) => hero.weaponRange;
 
   /// XP for killing a monster. Provisional values, tougher units pay more.
   int _xpForMonster(MonsterUnit unit) {
@@ -1281,11 +1388,23 @@ class ArenaMatch {
     var s = step ?? hero.comboStep;
     if (step == null) hero.comboStep = (hero.comboStep + 1) % combo;
     s = s.clamp(0, combo - 1).toInt();
-    final dmg = comboDamage[s] * damageScale(hero);
+    final dmg = comboDamage[s] * damageScale(hero) * hero.weaponMultiplier;
     if (s == combo - 1) {
       return _damageArea(hero, hero.x, hero.y, 3.2, dmg) > 0;
     }
-    return _attackNearest(hero, dmg);
+    if (!_attackNearest(hero, dmg)) return false;
+    // Multi-target weapons also strike the next nearest enemies in reach.
+    if (hero.weaponTargets > 1) {
+      final extra = _enemiesNear(hero, hero.x, hero.y, rangeFor(hero))
+          .where((t) => t is! ArenaCrystal)
+          .skip(1)
+          .take(hero.weaponTargets - 1)
+          .where((t) => map.lineOfSight(hero.x, hero.y, _posX(t), _posY(t)));
+      for (final t in extra.toList()) {
+        _hit(hero, t, dmg * 0.7);
+      }
+    }
+    return true;
   }
 
   /// Ability names per hero, matching lib/game/heroes/hero_roster.dart.

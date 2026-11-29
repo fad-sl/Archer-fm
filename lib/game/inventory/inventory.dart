@@ -366,6 +366,7 @@ class Inventory {
     required bool won,
     String? heroId,
     int heroXpEarned = 0,
+    int chestsFound = 0,
   }) {
     final positive = math.max(0, score);
     final earned = positive ~/ 2 + 20;
@@ -385,7 +386,22 @@ class Inventory {
       heroXp[heroId] = (heroXp[heroId] ?? 0) + xp;
       levelUp = heroLevel(heroId) > before;
     }
-    final chest = won ? openChest(ChestType.wooden) : null;
+    // A win adds a wooden chest; chests picked up on the map add one each.
+    final chestCount = (won ? 1 : 0) + math.max(0, chestsFound);
+    ChestReward? chest;
+    for (var i = 0; i < chestCount; i++) {
+      final opened = openChest(ChestType.wooden);
+      chest = chest == null
+          ? opened
+          : ChestReward([
+              ...chest.items,
+              ...opened.items
+            ], {
+              ...chest.convertedDuplicates,
+              for (final e in opened.convertedDuplicates.entries)
+                e.key: (chest.convertedDuplicates[e.key] ?? 0) + e.value,
+            });
+    }
     return MatchReward(
       coins: earned,
       chest: chest,
