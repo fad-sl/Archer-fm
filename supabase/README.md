@@ -96,3 +96,13 @@ with `ALL_SOCIAL_SCENARIOS_PASSED` (24 checks).
 
 The app reads the public game server address for matchmaking from
 `--dart-define=GAME_SERVER_URL=wss://...`.
+
+
+## Google and Apple sign-in
+
+The app calls Supabase OAuth with redirect
+`com.archerfm.archer_fm://login-callback` (registered in the Android
+manifest). In the Supabase dashboard: enable the Google and Apple providers
+with their client IDs/secrets, and add that redirect to Auth > URL
+Configuration > Redirect URLs. iOS also needs the same scheme in Info.plist
+once an iOS project is added.

@@ -74,5 +74,14 @@ class SupabaseAccountService {
         password: password,
       );
 
+  /// Deep link the identity provider returns to; registered in the Android
+  /// manifest and in the Supabase dashboard's redirect URLs.
+  static const String oauthRedirect = 'com.archerfm.archer_fm://login-callback';
+
+  /// Google or Apple sign-in through Supabase Auth (plan: Google, Apple, or
+  /// username/password). The session arrives on [authStateChanges].
+  Future<bool> signInWithProvider(OAuthProvider provider) =>
+      _client.auth.signInWithOAuth(provider, redirectTo: oauthRedirect);
+
   Future<void> signOut() => _client.auth.signOut();
 }

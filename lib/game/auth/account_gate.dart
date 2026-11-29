@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show OAuthProvider;
 
 import 'supabase_account_service.dart';
 
@@ -110,6 +111,27 @@ class _ArcherFmAccountScreenState extends State<ArcherFmAccountScreen> {
     }
   }
 
+  Future<void> _provider(OAuthProvider provider) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final launched =
+          await widget.accountService.signInWithProvider(provider);
+      if (!launched && mounted) {
+        setState(() => _error = 'تعذر فتح صفحة تسجيل الدخول.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'تعذر تسجيل الدخول بهذه الطريقة حالياً.');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -177,6 +199,40 @@ class _ArcherFmAccountScreenState extends State<ArcherFmAccountScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : Text(_createAccount ? 'إنشاء الحساب' : 'دخول'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Row(children: [
+                  Expanded(child: Divider()),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Text('أو'),
+                  ),
+                  Expanded(child: Divider()),
+                ]),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('sign-in-google'),
+                    onPressed: _loading
+                        ? null
+                        : () => _provider(OAuthProvider.google),
+                    icon: const Text('G',
+                        style: TextStyle(fontWeight: FontWeight.w900)),
+                    label: const Text('المتابعة باستخدام Google'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('sign-in-apple'),
+                    onPressed: _loading
+                        ? null
+                        : () => _provider(OAuthProvider.apple),
+                    icon: const Icon(Icons.apple),
+                    label: const Text('المتابعة باستخدام Apple'),
                   ),
                 ),
                 TextButton(
