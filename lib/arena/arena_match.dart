@@ -142,6 +142,7 @@ class ArenaMatch {
     Map<MonsterType, int>? localArmy,
     int localCarryBonus = 0,
     Map<MonsterType, int> localMonsterLevels = const {},
+    int localHeroLevel = 1,
   }) : catalog = catalog ?? defaultCatalog() {
     final army = localArmy ?? ArenaBalance.defaultArmy;
     final armySize = army.values.fold<int>(0, (a, b) => a + b);
@@ -177,8 +178,13 @@ class ArenaMatch {
       ));
     }
 
+    // Bots play at the local player's level so the match stays fair.
+    final level = localHeroLevel.clamp(1, maxLevel);
     for (final h in heroes) {
       _heroByOwner[h.ownerId] = h;
+      h
+        ..level = level
+        ..health = h.maxHealth;
     }
     localHero
       ..gearHealth = math.max(0, localGearHealth)
@@ -1258,16 +1264,11 @@ class ArenaMatch {
     }
   }
 
+  /// Plan: hero progression happens outside matches only. XP earned here
+  /// is credited to the permanent hero level after the match; the level
+  /// (and so HP and unlocked abilities) stays fixed during the match.
   void grantXp(ArenaHeroState hero, int amount) {
-    hero.xp += amount;
-    while (hero.level < maxLevel && hero.xp >= xpToReach(hero.level + 1)) {
-      final before = hero.maxHealth;
-      hero.level++;
-      if (hero.isAlive) hero.health += hero.maxHealth - before;
-      addEvent('${hero.ownerId} وصل للفل ${hero.level}');
-      final slot = ultUnlockLevels.indexOf(hero.level);
-      if (slot >= 0) addEvent('فُتحت القدرة ${slot + 1}');
-    }
+    if (amount > 0) hero.xp += amount;
   }
 
   /// step == null: bots (cycles combo). step given: from Hero3D strike.

@@ -55,13 +55,21 @@ extension RarityInfo on Rarity {
   double get statMultiplier => const [1.0, 1.35, 1.8, 2.4, 3.2][index];
 }
 
-enum UpgradeMaterial { weaponShard, armorShard, jewelShard }
+enum UpgradeMaterial {
+  weaponShard,
+  armorShard,
+  jewelShard,
+  monsterEssence,
+  leather
+}
 
 extension UpgradeMaterialText on UpgradeMaterial {
   String get nameAr => const {
         UpgradeMaterial.weaponShard: 'شظايا الأسلحة',
         UpgradeMaterial.armorShard: 'شظايا الدروع',
         UpgradeMaterial.jewelShard: 'شظايا المجوهرات',
+        UpgradeMaterial.monsterEssence: 'جوهر الوحوش',
+        UpgradeMaterial.leather: 'جلد الحقائب',
       }[this]!;
 }
 

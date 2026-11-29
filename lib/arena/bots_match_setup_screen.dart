@@ -38,10 +38,18 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
   Future<void> _start() async {
     var gearHealth = 0;
     var gearAttack = 0;
+    var heroLevel = 1;
+    var carryBonus = 0;
+    var monsterLevels = <MonsterType, int>{};
     try {
       final inv = await InventoryController.instance.load();
       gearHealth = inv.heroGearHealth(_heroId);
       gearAttack = inv.heroGearAttack(_heroId);
+      heroLevel = inv.heroLevel(_heroId);
+      carryBonus = inv.carryBonus;
+      monsterLevels = {
+        for (final t in MonsterType.values) t: inv.monsterLevel(t.name),
+      };
     } catch (error) {
       debugPrint('Gear unavailable, starting without bonuses: $error');
     }
@@ -55,6 +63,9 @@ class _BotsMatchSetupScreenState extends State<BotsMatchSetupScreen> {
           gearHealth: gearHealth,
           gearAttack: gearAttack,
           army: Map.of(_army),
+          heroLevel: heroLevel,
+          carryBonus: carryBonus,
+          monsterLevels: monsterLevels,
         ),
       ),
     );

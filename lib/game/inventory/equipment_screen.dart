@@ -56,8 +56,8 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _act(InventoryResult Function(Inventory) action,
-      String success) async {
+  Future<void> _act(
+      InventoryResult Function(Inventory) action, String success) async {
     final result = await _c.mutate(action);
     _toast(result == InventoryResult.ok ? success : inventoryResultAr(result));
   }
@@ -134,7 +134,9 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
         ),
         const Divider(),
         Text(
-          _filter == null ? 'كل المعدات (${shown.length})' : '${_filter!.nameAr} (${shown.length})',
+          _filter == null
+              ? 'كل المعدات (${shown.length})'
+              : '${_filter!.nameAr} (${shown.length})',
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         if (shown.isEmpty)
@@ -191,14 +193,15 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
                 if (!wornHere && canWear)
                   TextButton(
                     key: ValueKey('equip-${item.uid}'),
-                    onPressed: () => _act(
-                        (i) => i.equip(_heroId, item.uid), 'تم التجهيز'),
+                    onPressed: () =>
+                        _act((i) => i.equip(_heroId, item.uid), 'تم التجهيز'),
                     child: const Text('تجهيز'),
                   ),
                 if (wornHere)
                   const Padding(
                     padding: EdgeInsets.all(12),
-                    child: Text('مجهّز', style: TextStyle(color: Colors.greenAccent)),
+                    child: Text('مجهّز',
+                        style: TextStyle(color: Colors.greenAccent)),
                   ),
                 TextButton(
                   key: ValueKey('upgrade-${item.uid}'),
@@ -209,8 +212,7 @@ class _EquipmentScreenState extends State<EquipmentScreen> {
                 ),
                 TextButton(
                   key: ValueKey('sell-${item.uid}'),
-                  onPressed: () => _act(
-                      (i) => i.sell(item.uid),
+                  onPressed: () => _act((i) => i.sell(item.uid),
                       'تم البيع مقابل 🪙${EquipmentBalance.sellPrice(item.rarity, item.level)}'),
                   child: const Text('بيع'),
                 ),
@@ -254,7 +256,9 @@ class _SlotCard extends StatelessWidget {
           children: [
             Text(slot.nameAr, style: const TextStyle(fontSize: 12)),
             Text(
-              item == null ? 'فارغ' : '${item!.template.nameAr}\nمستوى ${item!.level}',
+              item == null
+                  ? 'فارغ'
+                  : '${item!.template.nameAr}\nمستوى ${item!.level}',
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

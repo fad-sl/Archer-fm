@@ -50,9 +50,18 @@ class ChestReward {
 }
 
 class MatchReward {
-  const MatchReward({required this.coins, this.chest});
+  const MatchReward({
+    required this.coins,
+    this.chest,
+    this.heroXp = 0,
+    this.levelUp = false,
+    this.materials = const {},
+  });
   final int coins;
   final ChestReward? chest;
+  final int heroXp;
+  final bool levelUp;
+  final Map<UpgradeMaterial, int> materials;
 }
 
 /// The player's permanent equipment, materials and coins.
@@ -66,7 +75,12 @@ class Inventory {
     Map<String, Map<EquipmentSlot, String>>? equipped,
     math.Random? random,
     int nextId = 1,
-  })  : materials = materials ?? {},
+    Map<String, int>? heroXp,
+    Map<String, int>? monsterLevels,
+    this.carryLevel = 0,
+  })  : heroXp = heroXp ?? {},
+        monsterLevels = monsterLevels ?? {},
+        materials = materials ?? {},
         items = items ?? [],
         equipped = equipped ?? {},
         _random = random ?? math.Random(),
@@ -88,7 +102,13 @@ class Inventory {
       throw const FormatException('Unsupported inventory schema.');
     }
     final rawEquipped = (json['equipped'] as Map).cast<String, dynamic>();
+    Map<String, int> ints(Object? raw) => raw is Map
+        ? {for (final e in raw.entries) e.key as String: e.value as int}
+        : {};
     return Inventory(
+      heroXp: ints(json['heroXp']),
+      monsterLevels: ints(json['monsterLevels']),
+      carryLevel: (json['carryLevel'] as int?) ?? 0,
       coins: json['coins'] as int,
       nextId: json['nextId'] as int,
       random: random,
@@ -112,6 +132,72 @@ class Inventory {
 
   int coins;
   final Map<UpgradeMaterial, int> materials;
+
+  /// Permanent hero experience (plan: hero progression happens outside
+  /// matches only and is permanent; level cap 40).
+  final Map<String, int> heroXp;
+
+  /// Permanent monster type levels, 1..40, upgraded independently.
+  final Map<String, int> monsterLevels;
+
+  /// Permanent carry-capacity upgrades.
+  int carryLevel;
+
+  static const int maxHeroLevel = 40;
+  static const int maxMonsterLevel = 40;
+  static const int maxCarryLevel = 10;
+  static const int carryPerLevel = 50;
+
+  /// Cumulative XP to reach [level] (same curve as the match HUD used).
+  static int xpForLevel(int level) => 6 * (level - 1) * (level - 1);
+
+  int heroLevel(String heroId) {
+    final xp = heroXp[heroId] ?? 0;
+    var level = 1;
+    while (level < maxHeroLevel && xp >= xpForLevel(level + 1)) {
+      level++;
+    }
+    return level;
+  }
+
+  int monsterLevel(String type) => (monsterLevels[type] ?? 1).clamp(1, 40);
+
+  int monsterUpgradeCoinCost(int level) => (40 * math.pow(level, 1.2)).round();
+  int monsterUpgradeEssenceCost(int level) => 1 + level ~/ 4;
+
+  InventoryResult upgradeMonster(String type) {
+    final level = monsterLevel(type);
+    if (level >= maxMonsterLevel) return InventoryResult.maxLevel;
+    final coinCost = monsterUpgradeCoinCost(level);
+    final essence = monsterUpgradeEssenceCost(level);
+    if (coins < coinCost) return InventoryResult.notEnoughCoins;
+    if (materialOf(UpgradeMaterial.monsterEssence) < essence) {
+      return InventoryResult.notEnoughMaterials;
+    }
+    coins -= coinCost;
+    materials[UpgradeMaterial.monsterEssence] =
+        materialOf(UpgradeMaterial.monsterEssence) - essence;
+    monsterLevels[type] = level + 1;
+    return InventoryResult.ok;
+  }
+
+  int get carryBonus => carryLevel * carryPerLevel;
+  int get carryUpgradeCoinCost => 100 * (carryLevel + 1);
+  int get carryUpgradeLeatherCost => 2 * (carryLevel + 1);
+
+  InventoryResult upgradeCarry() {
+    if (carryLevel >= maxCarryLevel) return InventoryResult.maxLevel;
+    if (coins < carryUpgradeCoinCost) return InventoryResult.notEnoughCoins;
+    if (materialOf(UpgradeMaterial.leather) < carryUpgradeLeatherCost) {
+      return InventoryResult.notEnoughMaterials;
+    }
+    coins -= carryUpgradeCoinCost;
+    materials[UpgradeMaterial.leather] =
+        materialOf(UpgradeMaterial.leather) - carryUpgradeLeatherCost;
+    carryLevel++;
+    return InventoryResult.ok;
+  }
+
   final List<EquipmentItem> items;
 
   /// heroId -> slot -> item uid.
@@ -121,6 +207,9 @@ class Inventory {
 
   Map<String, dynamic> toJson() => {
         'schemaVersion': 1,
+        'heroXp': heroXp,
+        'monsterLevels': monsterLevels,
+        'carryLevel': carryLevel,
         'coins': coins,
         'nextId': _nextId,
         'materials': {for (final e in materials.entries) e.key.name: e.value},
@@ -156,8 +245,8 @@ class Inventory {
   /// Returns the new item, or null when it was converted.
   EquipmentItem? addItem(String templateId, Rarity rarity,
       [Map<UpgradeMaterial, int>? converted]) {
-    final duplicate = items.any(
-        (i) => i.templateId == templateId && i.rarity == rarity);
+    final duplicate =
+        items.any((i) => i.templateId == templateId && i.rarity == rarity);
     if (duplicate) {
       final material = templateById(templateId).slot.material;
       final amount = EquipmentBalance.duplicateMaterials(rarity);
@@ -265,15 +354,45 @@ class Inventory {
 
   /// Plan: show overall account power. Sum of all heroes' equipped gear.
   int get accountPower =>
-      archerFmHeroes.fold(0, (sum, h) => sum + heroPower(h.id.name));
+      archerFmHeroes.fold<int>(0,
+          (sum, h) => sum + heroPower(h.id.name) + 25 * heroLevel(h.id.name)) +
+      monsterLevels.values.fold<int>(0, (sum, l) => sum + 15 * l) +
+      carryLevel * 20;
 
   /// Permanent currency is earned from the match score (monsters, heroes,
   /// crystals) and kept even on a loss. Winning adds a wooden chest.
-  MatchReward grantMatchReward({required int score, required bool won}) {
-    final earned = math.max(0, score) ~/ 2 + 20;
+  MatchReward grantMatchReward({
+    required int score,
+    required bool won,
+    String? heroId,
+    int heroXpEarned = 0,
+  }) {
+    final positive = math.max(0, score);
+    final earned = positive ~/ 2 + 20;
     coins += earned;
+    final mats = {
+      UpgradeMaterial.monsterEssence: 2 + positive ~/ 150,
+      UpgradeMaterial.leather: 1 + positive ~/ 300,
+    };
+    for (final e in mats.entries) {
+      materials[e.key] = materialOf(e.key) + e.value;
+    }
+    var levelUp = false;
+    var xp = 0;
+    if (heroId != null && heroXpEarned > 0) {
+      final before = heroLevel(heroId);
+      xp = heroXpEarned;
+      heroXp[heroId] = (heroXp[heroId] ?? 0) + xp;
+      levelUp = heroLevel(heroId) > before;
+    }
     final chest = won ? openChest(ChestType.wooden) : null;
-    return MatchReward(coins: earned, chest: chest);
+    return MatchReward(
+      coins: earned,
+      chest: chest,
+      heroXp: xp,
+      levelUp: levelUp,
+      materials: mats,
+    );
   }
 }
 

@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import '../game/audio/game_audio.dart';
 import '../game/controls/control_layout.dart';
 import '../game/inventory/chests_screen.dart';
+import '../game/inventory/equipment.dart';
 import '../game/inventory/inventory.dart';
 import '../game/inventory/inventory_controller.dart';
 import '../hero/hero3d.dart';
@@ -32,7 +33,11 @@ class ArenaScreen extends StatefulWidget {
     this.army,
     this.carryBonus = 0,
     this.monsterLevels = const {},
+    this.heroLevel = 1,
   });
+
+  /// Permanent hero level (fixed for the whole match).
+  final int heroLevel;
 
   static const Map<MonsterType, String> monsterNamesAr = {
     MonsterType.blindStalker: 'المتسلل الأعمى',
@@ -109,8 +114,13 @@ class _ArenaScreenState extends State<ArenaScreen>
     _rewardGranted = true;
     final score = match.scoreOf(match.localHero.ownerId);
     try {
-      final reward = await InventoryController.instance
-          .mutate((inv) => inv.grantMatchReward(score: score, won: won));
+      final hero = match.localHero;
+      final reward = await InventoryController.instance.mutate((inv) =>
+          inv.grantMatchReward(
+              score: score,
+              won: won,
+              heroId: hero.heroId,
+              heroXpEarned: hero.xp));
       if (mounted) setState(() => _reward = reward);
     } catch (error) {
       debugPrint('Match reward failed: $error');
@@ -135,6 +145,7 @@ class _ArenaScreenState extends State<ArenaScreen>
         localArmy: widget.army,
         localCarryBonus: widget.carryBonus,
         localMonsterLevels: widget.monsterLevels,
+        localHeroLevel: widget.heroLevel,
       );
       _bots = ArenaBots(match);
       _camera.targetX = match.localHero.x;
@@ -656,6 +667,16 @@ class _ArenaScreenState extends State<ArenaScreen>
                 ),
               const SizedBox(height: 12),
               if (_reward != null) ...[
+                if (_reward!.heroXp > 0)
+                  Text(
+                      '+${_reward!.heroXp} خبرة للبطل${_reward!.levelUp ? ' · ارتفع المستوى!' : ''}',
+                      style: const TextStyle(color: Color(0xFF9CCFB0))),
+                Text(
+                    [
+                      for (final e in _reward!.materials.entries)
+                        '+${e.value} ${e.key.nameAr}',
+                    ].join(' · '),
+                    style: const TextStyle(color: Colors.white70)),
                 Text('+${_reward!.coins} 🪙 عملة دائمة',
                     key: const ValueKey('arena-reward-coins'),
                     style: const TextStyle(

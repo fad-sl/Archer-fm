@@ -13,6 +13,7 @@ import '../hero/hero_viewer_screen.dart';
 import '../game/inventory/chests_screen.dart';
 import '../game/inventory/equipment_screen.dart';
 import '../game/inventory/inventory_controller.dart';
+import '../game/inventory/monster_roster_screen.dart';
 import '../game/social/friends_screen.dart';
 import '../game/social/matchmaking_screen.dart';
 
@@ -125,7 +126,7 @@ class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
                                       color: hero.theme.accent,
                                       fontWeight: FontWeight.w800)),
                               Text(
-                                'قوة ${inv?.heroPower(hero.id) ?? '—'}',
+                                'مستوى ${inv?.heroLevel(hero.id) ?? 1} · قوة ${inv?.heroPower(hero.id) ?? '—'}',
                                 style: const TextStyle(
                                     fontSize: 11, color: Colors.white70),
                               ),
@@ -185,6 +186,12 @@ class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
                     title: 'المعدات',
                     subtitle: 'تجهيز وتطوير وبيع المعدات',
                     onTap: () => _open(const EquipmentScreen()),
+                  ),
+                  _HomeAction(
+                    icon: Icons.pets,
+                    title: 'الوحوش',
+                    subtitle: 'تطوير أنواع الوحوش وسعة الحمل',
+                    onTap: () => _open(const MonsterRosterScreen()),
                   ),
                   _HomeAction(
                     icon: Icons.inventory_2,

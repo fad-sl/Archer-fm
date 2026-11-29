@@ -98,8 +98,8 @@ class _ChestsScreenState extends State<ChestsScreen> {
                         leading: Icon(Icons.inventory_2,
                             color: Rarity.values[chest.index + 1].color),
                         title: Text(chest.nameAr),
-                        subtitle: Text(
-                            '${chest.itemCount} عنصر · ${_odds(chest)}'),
+                        subtitle:
+                            Text('${chest.itemCount} عنصر · ${_odds(chest)}'),
                         trailing: FilledButton(
                           key: ValueKey('buy-${chest.name}'),
                           onPressed: inv.coins >= chest.price
@@ -139,7 +139,8 @@ class ChestRewardList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final item in reward.items)
-          Text('• ${item.template.nameAr} (${item.slot.nameAr}) · ${item.rarity.nameAr}',
+          Text(
+              '• ${item.template.nameAr} (${item.slot.nameAr}) · ${item.rarity.nameAr}',
               style: TextStyle(color: item.rarity.color)),
         for (final e in reward.convertedDuplicates.entries)
           Text('• مكرر ← +${e.value} ${e.key.nameAr}',
