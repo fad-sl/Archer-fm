@@ -12,6 +12,7 @@ import '../monsters/monster_projectile_manager.dart';
 import '../monsters/monster_projectiles.dart';
 import '../monsters/monster_ranged_attack_handler.dart';
 import 'arena_economy.dart';
+import 'arena_fog.dart';
 import 'arena_map.dart';
 import 'arena_navigation.dart';
 
@@ -312,6 +313,8 @@ class ArenaMatch {
       canActFor: (unit) => !_isDisabled(unit.id),
     );
     _runtime = MonsterMatchRuntime(armies: armies, combatLoop: _combatLoop);
+    // Players start beside their own castle, which is already explored.
+    _updateFog(0, force: true);
   }
 
   static const List<String> _heroIds = ['ranger', 'flame', 'shadow', 'storm'];
@@ -529,6 +532,41 @@ class ArenaMatch {
         }
       }
     }
+  }
+
+  // ---- Fog of war and vision for the local player ----
+  final ArenaFog fog = ArenaFog();
+  double _fogTimer = 0;
+
+  /// Points that currently see around them: hero, army and crystals.
+  Iterable<(double, double)> _visionSources(String ownerId) sync* {
+    final hero = _heroByOwner[ownerId];
+    if (hero != null && hero.isAlive) yield (hero.x, hero.y);
+    for (final u in playerArmies[ownerId]?.units ?? const <MonsterUnit>[]) {
+      if (u.isAlive) yield (u.positionX, u.positionY);
+    }
+    for (final c in map.crystalsOf(ownerId)) {
+      if (c.isAlive) yield (c.x, c.y);
+    }
+  }
+
+  void _updateFog(double seconds, {bool force = false}) {
+    _fogTimer -= seconds;
+    if (!force && _fogTimer > 0) return;
+    _fogTimer = 0.25;
+    for (final (x, y) in _visionSources(localHero.ownerId)) {
+      fog.reveal(x, y, ArenaBalance.visionRadius);
+    }
+  }
+
+  /// Plan: enemy monsters (and heroes) are shown only when nearby.
+  bool visibleToLocal(double x, double y) {
+    const r2 = ArenaBalance.visionRadius * ArenaBalance.visionRadius;
+    for (final (sx, sy) in _visionSources(localHero.ownerId)) {
+      final dx = sx - x, dy = sy - y;
+      if (dx * dx + dy * dy <= r2) return true;
+    }
+    return false;
   }
 
   // ---- Status effects (burn/poison stack; freeze/stun disable) ----
@@ -941,6 +979,10 @@ class ArenaMatch {
     _now = _now.add(elapsed);
     elapsedMatch += elapsed;
     for (final h in heroes) {
+      if (h.isAlive) {
+        h.energy = math.min(ArenaBalance.maxEnergy,
+            h.energy + ArenaBalance.energyPerSecond * seconds);
+      }
       if (h.protectionRemaining > 0) {
         h.protectionRemaining = math.max(0, h.protectionRemaining - seconds);
       }
@@ -961,6 +1003,7 @@ class ArenaMatch {
     _updateMines(seconds);
     _updatePiles(seconds);
     _updateStatusEffects(seconds);
+    _updateFog(seconds);
     _tickMonsters(elapsed);
     _armiesFollowHeroes(seconds);
     _enforceLeash(seconds);
@@ -1017,7 +1060,7 @@ class ArenaMatch {
 
   void _updateHeroPaths(double seconds) {
     for (final hero in heroes) {
-      if (!hero.isAlive) continue;
+      if (!hero.isAlive || _isDisabled(hero.id)) continue;
       final distance = heroMoveSpeed * seconds;
       if (hero.path.isNotEmpty) {
         _advanceAlongPath(hero, distance);
@@ -1076,7 +1119,9 @@ class ArenaMatch {
 
   /// Joystick/direct movement with cell collision and axis sliding.
   bool moveHeroBy(ArenaHeroState hero, double dx, double dy, Duration elapsed) {
-    if (!hero.isAlive || elapsed.isNegative) return false;
+    if (!hero.isAlive || elapsed.isNegative || _isDisabled(hero.id)) {
+      return false;
+    }
     final length = math.sqrt(dx * dx + dy * dy);
     if (!length.isFinite || length < 0.001) return false;
     final seconds = elapsed.inMicroseconds / 1e6;
@@ -1228,7 +1273,9 @@ class ArenaMatch {
   /// step == null: bots (cycles combo). step given: from Hero3D strike.
   /// The combo is always 5 hits; the 5th is an area hit.
   bool attackWithHero(ArenaHeroState hero, {int? step}) {
-    if (!hero.isAlive || winnerId != null) return false;
+    if (!hero.isAlive || winnerId != null || _isDisabled(hero.id)) {
+      return false;
+    }
     const combo = 5;
     var s = step ?? hero.comboStep;
     if (step == null) hero.comboStep = (hero.comboStep + 1) % combo;
@@ -1240,18 +1287,240 @@ class ArenaMatch {
     return _attackNearest(hero, dmg);
   }
 
-  bool ultimateWithHero(ArenaHeroState hero, int slot) {
-    if (!hero.isAlive || winnerId != null) return false;
+  /// Ability names per hero, matching lib/game/heroes/hero_roster.dart.
+  static const Map<String, List<String>> abilityNamesAr = {
+    'ranger': ['وابل النجوم', 'السهم الثاقب', 'حارس الغابة', 'القنص الأسطوري'],
+    'flame': ['ثوران الجحيم', 'مذنب اللهب', 'وسم الاحتراق', 'صحوة العنقاء'],
+    'shadow': ['اختفاء قاتل', 'تقاطع الظلال', 'سم العتمة', 'حكم الظلام'],
+    'storm': ['صاعقة السماء', 'سلسلة الرعد', 'حقل العاصفة', 'طوفان البرق'],
+  };
+
+  double ultimateEnergyCost(int slot) =>
+      ArenaBalance.ultimateEnergyCost[(slot - 1).clamp(0, 3)];
+
+  bool canUseUltimate(ArenaHeroState hero, int slot) {
     if (slot < 1 || slot > 4) return false;
     final i = slot - 1;
-    if (hero.level < ultUnlockLevels[i] || hero.ultCooldowns[i] > 0) {
-      return false;
-    }
+    return hero.isAlive &&
+        !isOver &&
+        !_isDisabled(hero.id) &&
+        hero.level >= ultUnlockLevels[i] &&
+        hero.ultCooldowns[i] <= 0 &&
+        hero.energy >= ultimateEnergyCost(slot);
+  }
+
+  /// Plan: four abilities per hero, unlocked at 1/10/20/30, each with its
+  /// own cooldown and energy cost. Every hero's abilities behave differently.
+  bool ultimateWithHero(ArenaHeroState hero, int slot) {
+    if (!canUseUltimate(hero, slot)) return false;
+    final i = slot - 1;
     hero.ultCooldowns[i] = ultCooldownSeconds[i];
-    _damageArea(
-        hero, hero.x, hero.y, ultRadius[i], ultDamage[i] * damageScale(hero));
-    addEvent('${hero.ownerId} أطلق القدرة $slot');
+    hero.energy -= ultimateEnergyCost(slot);
+    final dmg = ultDamage[i] * damageScale(hero);
+    final r = ultRadius[i];
+    final aim = _aimPoint(hero, 10);
+    StatusEffect burn(double dps) => StatusEffect(
+        kind: StatusKind.burn,
+        remaining: 4,
+        damagePerSecond: dps,
+        sourceOwnerId: hero.ownerId);
+    StatusEffect poison(double dps) => StatusEffect(
+        kind: StatusKind.poison,
+        remaining: 6,
+        damagePerSecond: dps,
+        sourceOwnerId: hero.ownerId);
+    StatusEffect control(StatusKind kind, double seconds) => StatusEffect(
+        kind: kind, remaining: seconds, sourceOwnerId: hero.ownerId);
+
+    switch ('${hero.heroId}:$slot') {
+      // Ranger: ranged precision.
+      case 'ranger:1':
+        _hitArea(hero, aim.$1, aim.$2, r * 0.7, dmg);
+      case 'ranger:2':
+        _hitLine(hero, 12, 1.2, dmg * 1.2);
+      case 'ranger:3':
+        _hitArea(hero, hero.x, hero.y, r * 0.8, dmg * 0.8,
+            effect: () => control(StatusKind.stun, 1.5));
+      case 'ranger:4':
+        final t = _pickEnemy(hero, 12, strongest: true);
+        if (t != null) _hit(hero, t, dmg * 2.2);
+      // Flame: burning area damage.
+      case 'flame:1':
+        _hitArea(hero, hero.x, hero.y, r * 0.8, dmg * 0.8,
+            effect: () => burn(dmg * 0.08));
+      case 'flame:2':
+        _hitArea(hero, aim.$1, aim.$2, r * 0.6, dmg * 1.1,
+            effect: () => burn(dmg * 0.08));
+      case 'flame:3':
+        _hitLine(hero, 8, 2.0, dmg * 0.7, effect: () => burn(dmg * 0.12));
+      case 'flame:4':
+        _hitArea(hero, hero.x, hero.y, r, dmg * 1.3,
+            effect: () => burn(dmg * 0.1));
+      // Shadow: mobility, poison, executions.
+      case 'shadow:1':
+        _blink(hero, 6);
+        hero.protectionRemaining = math.max(hero.protectionRemaining, 1.5);
+        _hitArea(hero, hero.x, hero.y, r * 0.5, dmg);
+      case 'shadow:2':
+        _hitArea(hero, hero.x, hero.y, r * 0.6, dmg,
+            effect: () => poison(dmg * 0.06));
+      case 'shadow:3':
+        _hitArea(hero, aim.$1, aim.$2, r * 0.6, dmg * 0.5,
+            effect: () => poison(dmg * 0.15));
+      case 'shadow:4':
+        final t = _pickEnemy(hero, 9, weakest: true);
+        if (t != null) _hit(hero, t, dmg * 2.5);
+      // Storm: chains and crowd control.
+      case 'storm:1':
+        final t = _pickEnemy(hero, 10);
+        if (t != null) {
+          _hit(hero, t, dmg * 1.3, effect: () => control(StatusKind.stun, 1.2));
+        }
+      case 'storm:2':
+        for (final t in _enemiesNear(hero, hero.x, hero.y, 9).take(5)) {
+          _hit(hero, t, dmg * 0.75);
+        }
+      case 'storm:3':
+        _hitArea(hero, aim.$1, aim.$2, r * 0.7, dmg * 0.6,
+            effect: () => control(StatusKind.freeze, 2));
+      case 'storm:4':
+        _hitArea(hero, hero.x, hero.y, r, dmg * 1.2,
+            effect: () => control(StatusKind.stun, 1.5));
+      default:
+        _damageArea(hero, hero.x, hero.y, r, dmg);
+    }
+    final name = abilityNamesAr[hero.heroId]?[i] ?? 'القدرة $slot';
+    addEvent('${hero.ownerId}: $name');
     return true;
+  }
+
+  double _posX(Object t) => switch (t) {
+        MonsterUnit u => u.positionX,
+        ArenaHeroState h => h.x,
+        ArenaCrystal c => c.x,
+        _ => 0,
+      };
+  double _posY(Object t) => switch (t) {
+        MonsterUnit u => u.positionY,
+        ArenaHeroState h => h.y,
+        ArenaCrystal c => c.y,
+        _ => 0,
+      };
+
+  /// Living enemies of [hero] within [radius] of a point, nearest first.
+  List<Object> _enemiesNear(
+      ArenaHeroState hero, double cx, double cy, double radius) {
+    final r2 = radius * radius;
+    final found = <(double, Object)>[];
+    void consider(Object t) {
+      final dx = _posX(t) - cx, dy = _posY(t) - cy;
+      final d2 = dx * dx + dy * dy;
+      if (d2 <= r2) found.add((d2, t));
+    }
+
+    for (final u in _runtime.liveUnits) {
+      if (u.isAlive && u.ownerId != hero.ownerId) consider(u);
+    }
+    for (final h in heroes) {
+      if (h.isAlive && h.ownerId != hero.ownerId) consider(h);
+    }
+    for (final c in map.crystals) {
+      if (c.isAlive && c.ownerId != hero.ownerId) consider(c);
+    }
+    found.sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final f in found) f.$2];
+  }
+
+  Object? _pickEnemy(ArenaHeroState hero, double radius,
+      {bool strongest = false, bool weakest = false}) {
+    final list = _enemiesNear(hero, hero.x, hero.y, radius)
+        .where((t) => t is! ArenaCrystal)
+        .toList();
+    if (list.isEmpty) {
+      final crystals = _enemiesNear(hero, hero.x, hero.y, radius);
+      return crystals.isEmpty ? null : crystals.first;
+    }
+    double hp(Object t) => switch (t) {
+          MonsterUnit u => u.health,
+          ArenaHeroState h => h.health.toDouble(),
+          _ => 0,
+        };
+    if (strongest) list.sort((a, b) => hp(b).compareTo(hp(a)));
+    if (weakest) list.sort((a, b) => hp(a).compareTo(hp(b)));
+    return list.first;
+  }
+
+  /// Nearest enemy within [range], or a point ahead of the hero.
+  (double, double) _aimPoint(ArenaHeroState hero, double range) {
+    final t = _pickEnemy(hero, range);
+    if (t != null) return (_posX(t), _posY(t));
+    return (hero.x + hero.facingX * 5, hero.y + hero.facingY * 5);
+  }
+
+  void _hitArea(
+      ArenaHeroState hero, double cx, double cy, double radius, double dmg,
+      {StatusEffect Function()? effect}) {
+    for (final t in _enemiesNear(hero, cx, cy, radius)) {
+      _hit(hero, t, dmg, effect: effect);
+    }
+  }
+
+  /// Everything in a strip [length] long and [width] wide ahead of the hero.
+  void _hitLine(ArenaHeroState hero, double length, double width, double dmg,
+      {StatusEffect Function()? effect}) {
+    final fx = hero.facingX, fy = hero.facingY;
+    for (final t in _enemiesNear(hero, hero.x, hero.y, length)) {
+      final dx = _posX(t) - hero.x, dy = _posY(t) - hero.y;
+      final along = dx * fx + dy * fy;
+      final across = (dx * fy - dy * fx).abs();
+      if (along >= 0 && along <= length && across <= width / 2) {
+        _hit(hero, t, dmg, effect: effect);
+      }
+    }
+  }
+
+  void _blink(ArenaHeroState hero, double distance) {
+    for (var d = distance; d > 0.5; d -= 0.5) {
+      final nx = hero.x + hero.facingX * d, ny = hero.y + hero.facingY * d;
+      if (map.walkableAt(nx, ny)) {
+        hero
+          ..x = nx
+          ..y = ny
+          ..clearPath();
+        return;
+      }
+    }
+  }
+
+  /// One ability hit with kill rewards and an optional lingering effect.
+  void _hit(ArenaHeroState hero, Object target, double dmg,
+      {StatusEffect Function()? effect}) {
+    switch (target) {
+      case MonsterUnit unit:
+        if (unit.applyDamage(dmg)) {
+          grantXp(hero, _xpForMonster(unit));
+          _addScore(hero.ownerId, scoreMonsterKill);
+          addResources(
+              hero.ownerId, ArenaBalance.monsterKillResources(unit.stats));
+        } else if (effect != null) {
+          applyStatus(unit.id, effect());
+        }
+      case ArenaHeroState other:
+        if (other.applyDamage(dmg)) {
+          _onHeroDeath(other, killerOwnerId: hero.ownerId);
+          grantXp(hero, 50);
+          _addScore(hero.ownerId, scoreHeroKill);
+          addEvent('أسقط ${hero.ownerId} البطل ${other.ownerId}');
+        } else if (effect != null && !other.isProtected) {
+          applyStatus(other.id, effect());
+        }
+      case ArenaCrystal crystal:
+        if (crystal.applyDamage(dmg)) {
+          _onCrystalDestroyed(crystal);
+          grantXp(hero, 40);
+          _addScore(hero.ownerId, scoreCrystal);
+        }
+    }
   }
 
   int _damageArea(

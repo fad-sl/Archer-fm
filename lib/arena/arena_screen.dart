@@ -16,6 +16,7 @@ import '../monsters/monster_assets.dart';
 import '../monsters/monster_models.dart';
 import 'arena_bots.dart';
 import 'arena_economy.dart';
+import 'arena_minimap.dart';
 import 'arena_camera.dart';
 import 'arena_map.dart';
 import 'arena_match.dart';
@@ -67,6 +68,9 @@ class _ArenaScreenState extends State<ArenaScreen>
   ArenaMatch? _match;
   ArenaCamera _camera = ArenaCamera();
   ui.Picture? _terrain;
+  ui.Picture? _fogPicture;
+  ui.Picture? _minimapTerrain;
+  int _fogRevision = -1;
 
   final Map<String, Hero3D> _heroes = {};
   final Map<String, Monster3D> _monsters = {};
@@ -136,6 +140,7 @@ class _ArenaScreenState extends State<ArenaScreen>
       _camera.targetX = match.localHero.x;
       _camera.targetY = match.localHero.y;
       final terrain = _buildTerrain(map);
+      _minimapTerrain = ArenaMinimap.buildTerrain(map);
       for (var i = 0; i < match.heroes.length; i++) {
         final state = match.heroes[i];
         final hero = Hero3D(state.heroId, height: 90);
@@ -201,6 +206,10 @@ class _ArenaScreenState extends State<ArenaScreen>
     _bots?.update(dt);
     match.update(Duration(microseconds: (dt * 1e6).round()));
     _updateFeedback(match, dt);
+    if (match.fog.revision != _fogRevision) {
+      _fogRevision = match.fog.revision;
+      _fogPicture = _buildFog(match);
+    }
 
     // Hero visual state.
     for (final state in match.heroes) {
@@ -349,7 +358,10 @@ class _ArenaScreenState extends State<ArenaScreen>
     final need = ArenaMatch.ultUnlockLevels[slot - 1];
     if (hero.level < need) return 'L$need';
     final cd = hero.ultCooldowns[slot - 1];
-    return cd > 0 ? '${cd.ceil()}' : '$slot';
+    if (cd > 0) return '${cd.ceil()}';
+    final cost = _match?.ultimateEnergyCost(slot) ?? 0;
+    if (hero.energy < cost) return '⚡${cost.round()}';
+    return '$slot';
   }
 
   void _handleMapTap(Offset localPosition, Size size) {
@@ -401,6 +413,7 @@ class _ArenaScreenState extends State<ArenaScreen>
                       match: match,
                       camera: _camera,
                       terrain: _terrain,
+                      fog: _fogPicture,
                       heroes: _heroes,
                       monsters: _monsters,
                       viewport: viewport,
@@ -413,6 +426,16 @@ class _ArenaScreenState extends State<ArenaScreen>
             _buildHud(map, match, size),
             _buildControls(match, size),
             _buildShop(match),
+            if (_minimapTerrain != null)
+              Positioned(
+                top: 50,
+                left: 8,
+                child: ArenaMinimap(
+                  match: match,
+                  terrain: _minimapTerrain!,
+                  onTapWorld: (x, y) => match.moveHeroTo(match.localHero, x, y),
+                ),
+              ),
             if (_toast != null)
               Positioned(
                 top: 52,
@@ -677,7 +700,7 @@ class _ArenaScreenState extends State<ArenaScreen>
               child: Text(
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                '⏱ ${_formatTime(match.remainingTime)} · نقاط: ${match.scoreOf(hero.ownerId)} · موارد: ${match.resourcesOf(hero.ownerId)}/${match.capacityOf(hero.ownerId)} · بلورات: $crystals/7 · HP: ${hero.health}/${hero.maxHealth} · لفل ${hero.level}${hero.isProtected ? ' · محمي' : ''}',
+                '⏱ ${_formatTime(match.remainingTime)} · نقاط: ${match.scoreOf(hero.ownerId)} · موارد: ${match.resourcesOf(hero.ownerId)}/${match.capacityOf(hero.ownerId)} · بلورات: $crystals/7 · HP: ${hero.health}/${hero.maxHealth} · طاقة ${hero.energy.floor()} · لفل ${hero.level}${hero.isProtected ? ' · محمي' : ''}',
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
             ),
@@ -762,15 +785,20 @@ class _ArenaScreenState extends State<ArenaScreen>
                 for (var slot = 1; slot <= 4; slot++)
                   SizedBox(
                     width: 56,
-                    child: ElevatedButton(
-                      key: ValueKey('arena-ult-$slot'),
-                      onPressed: () => _ultimate(slot),
-                      style: ElevatedButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        backgroundColor: const Color(0xFF6A3AB2),
-                        foregroundColor: Colors.white,
+                    child: Tooltip(
+                      message: ArenaMatch.abilityNamesAr[match.localHero.heroId]
+                              ?[slot - 1] ??
+                          'القدرة $slot',
+                      child: ElevatedButton(
+                        key: ValueKey('arena-ult-$slot'),
+                        onPressed: () => _ultimate(slot),
+                        style: ElevatedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          backgroundColor: const Color(0xFF6A3AB2),
+                          foregroundColor: Colors.white,
+                        ),
+                        child: Text(_ultLabel(match.localHero, slot)),
                       ),
-                      child: Text(_ultLabel(match.localHero, slot)),
                     ),
                   ),
               ],
@@ -856,6 +884,35 @@ class _ArenaScreenState extends State<ArenaScreen>
         ),
       ),
     );
+  }
+
+  ui.Picture _buildFog(ArenaMatch match) {
+    final fog = match.fog;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint()..color = const Color(0xF0050807);
+    final half = fog.cellSize / 2;
+    for (var row = 0; row < fog.columns; row++) {
+      for (var col = 0; col < fog.columns; col++) {
+        if (fog.isRevealedCell(col, row)) continue;
+        final c = fog.cellCenter(col, row);
+        // Slightly oversized so neighbouring cells overlap without seams.
+        final e = half + 0.05;
+        final p0 = ArenaCamera.project(c.$1 - e, c.$2 - e, 0);
+        final p1 = ArenaCamera.project(c.$1 + e, c.$2 - e, 0);
+        final p2 = ArenaCamera.project(c.$1 + e, c.$2 + e, 0);
+        final p3 = ArenaCamera.project(c.$1 - e, c.$2 + e, 0);
+        canvas.drawPath(
+            ui.Path()
+              ..moveTo(p0.dx, p0.dy)
+              ..lineTo(p1.dx, p1.dy)
+              ..lineTo(p2.dx, p2.dy)
+              ..lineTo(p3.dx, p3.dy)
+              ..close(),
+            paint);
+      }
+    }
+    return recorder.endRecording();
   }
 
   ui.Picture _buildTerrain(ArenaMap map) {
@@ -946,6 +1003,7 @@ class _ArenaPainter extends CustomPainter {
     required this.match,
     required this.camera,
     required this.terrain,
+    this.fog,
     required this.heroes,
     required this.monsters,
     required this.viewport,
@@ -955,6 +1013,7 @@ class _ArenaPainter extends CustomPainter {
   final ArenaMatch match;
   final ArenaCamera camera;
   final ui.Picture? terrain;
+  final ui.Picture? fog;
   final Map<String, Hero3D> heroes;
   final Map<String, Monster3D> monsters;
   final Size viewport;
@@ -1135,9 +1194,14 @@ class _ArenaPainter extends CustomPainter {
     }
 
     // Heroes.
+    final localOwner = match.localHero.ownerId;
     for (final state in match.heroes) {
       final hero = heroes[state.id];
       if (hero == null) continue;
+      if (state.ownerId != localOwner &&
+          !match.visibleToLocal(state.x, state.y)) {
+        continue;
+      }
       final screen = camera.worldToScreen(state.x, state.y, 0, size);
       drawables.add(_Drawable(
         screen.dy,
@@ -1167,6 +1231,10 @@ class _ArenaPainter extends CustomPainter {
     for (final unit in [...match.liveMonsters, ...match.dyingMonsters]) {
       final view = monsters[unit.id];
       if (view == null || !view.isReady) continue;
+      if (unit.ownerId != localOwner &&
+          !match.visibleToLocal(unit.positionX, unit.positionY)) {
+        continue;
+      }
       final screen =
           camera.worldToScreen(unit.positionX, unit.positionY, 0, size);
       if (screen.dx < -80 ||
@@ -1213,6 +1281,17 @@ class _ArenaPainter extends CustomPainter {
     drawables.sort((a, b) => a.depth.compareTo(b.depth));
     for (final drawable in drawables) {
       drawable.paint(canvas);
+    }
+
+    // Fog of war over everything not yet explored.
+    if (fog != null) {
+      canvas.save();
+      canvas.translate(
+          size.width / 2 - target.dx * (camera.zoom / ArenaCamera.baseScale),
+          size.height / 2 - target.dy * (camera.zoom / ArenaCamera.baseScale));
+      canvas.scale(camera.zoom / ArenaCamera.baseScale);
+      canvas.drawPicture(fog!);
+      canvas.restore();
     }
   }
 
