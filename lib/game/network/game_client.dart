@@ -266,6 +266,19 @@ class GameClient {
     }
   }
 
+  /// Room owner only, before the match starts. Sent outside the sequenced
+  /// command stream; the server answers with `kick_result`.
+  bool kick(String playerId) {
+    final socket = _socket;
+    if (socket == null) return false;
+    try {
+      socket.add(jsonEncode({'type': 'kick', 'playerId': playerId}));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> dispose({bool leave = false}) async {
     if (_disposed) return;
     if (leave) send('leave');

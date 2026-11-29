@@ -13,6 +13,8 @@ import '../hero/hero_viewer_screen.dart';
 import '../game/inventory/chests_screen.dart';
 import '../game/inventory/equipment_screen.dart';
 import '../game/inventory/inventory_controller.dart';
+import '../game/social/friends_screen.dart';
+import '../game/social/matchmaking_screen.dart';
 
 class ArcherFmHomeScreen extends StatefulWidget {
   const ArcherFmHomeScreen({
@@ -162,7 +164,8 @@ class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
                     icon: Icons.sports_esports,
                     title: 'المباراة',
                     subtitle: 'إنشاء غرفة أو الانضمام إلى مباراة',
-                    onTap: () => _open(const MatchLoadoutScreen()),
+                    onTap: () => _open(MatchLoadoutScreen(
+                        social: widget.accountService?.social)),
                   ),
                   _HomeAction(
                     icon: Icons.groups,
@@ -189,6 +192,22 @@ class _ArcherFmHomeScreenState extends State<ArcherFmHomeScreen> {
                     subtitle: 'افتح صناديق المعدات والأسلحة',
                     onTap: () => _open(const ChestsScreen()),
                   ),
+                  if (widget.accountService != null) ...[
+                    _HomeAction(
+                      icon: Icons.shuffle,
+                      title: 'مطابقة عشوائية',
+                      subtitle: 'العب مع 3 لاعبين بنفس مدة المباراة',
+                      onTap: () => _open(MatchmakingScreen(
+                          social: widget.accountService!.social)),
+                    ),
+                    _HomeAction(
+                      icon: Icons.people,
+                      title: 'الأصدقاء',
+                      subtitle: 'الطلبات والبحث والدعوات',
+                      onTap: () => _open(FriendsScreen(
+                          social: widget.accountService!.social)),
+                    ),
+                  ],
                   if (widget.accountService != null)
                     _HomeAction(
                       icon: Icons.account_circle,

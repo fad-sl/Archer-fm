@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'lan_play_screen.dart';
+import '../social/social_service.dart';
 import 'match_target_selector.dart';
 import 'match_result_panel.dart';
 
@@ -20,7 +21,25 @@ class MatchLoadoutScreen extends StatefulWidget {
   const MatchLoadoutScreen({
     super.key,
     this.clientFactory,
+    this.initialServerUrl,
+    this.initialRoomCode,
+    this.social,
+    this.onRoomCreated,
+    this.initialDurationMinutes,
   });
+
+  /// Matchmaking fixes the duration all four players chose.
+  final int? initialDurationMinutes;
+
+  /// Pre-filled from an invite, matchmaking or the hotspot page.
+  final String? initialServerUrl;
+  final String? initialRoomCode;
+
+  /// Enables inviting friends to the room when signed in.
+  final SocialService? social;
+
+  /// Called once with the room code after this player created a room.
+  final void Function(String roomCode)? onRoomCreated;
 
   /// Injectable transport factory for deterministic widget tests.
   final GameClient Function(String url)? clientFactory;
@@ -57,6 +76,69 @@ class _MatchLoadoutScreenState extends State<MatchLoadoutScreen> {
   bool _busy = false;
   bool _lastAttemptCreate = true;
   Timer? _connectionDeadline;
+  bool _reportedRoom = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _url.text = widget.initialServerUrl ?? '';
+    _roomCode.text = widget.initialRoomCode ?? '';
+    _durationMinutes = widget.initialDurationMinutes ?? _durationMinutes;
+  }
+
+  Future<void> _inviteFriend() async {
+    final social = widget.social;
+    final room = _room;
+    if (social == null || room == null) return;
+    List<Friendship> friends;
+    try {
+      friends = (await social.friendships())
+          .where((f) => f.relation == FriendRelation.friend)
+          .toList();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(SocialService.describe(error))));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final chosen = await showDialog<Friendship>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SimpleDialog(
+          title: const Text('دعوة صديق إلى الغرفة'),
+          children: [
+            if (friends.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('لا يوجد أصدقاء بعد'),
+              ),
+            for (final f in friends)
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(context).pop(f),
+                child: Text(f.player.username),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null) return;
+    try {
+      await social.inviteFriend(chosen.player.userId,
+          serverUrl: _url.text.trim(), roomCode: room);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('تمت دعوة ${chosen.player.username}')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(SocialService.describe(error))));
+      }
+    }
+  }
 
   int get _armyTotal => _counts.values.fold(0, (sum, value) => sum + value);
 
@@ -155,6 +237,10 @@ class _MatchLoadoutScreenState extends State<MatchLoadoutScreen> {
         _connectionDeadline?.cancel();
         _room = message['code'] as String?;
         _playerId = message['id'] as String?;
+        if (_lastAttemptCreate && _room != null && !_reportedRoom) {
+          _reportedRoom = true;
+          widget.onRoomCreated?.call(_room!);
+        }
         if (_room != null) _roomCode.text = _room!;
         _events.insert(0, 'تم دخول الغرفة ${_room ?? ''}');
         _sendLoadout();
@@ -269,6 +355,13 @@ class _MatchLoadoutScreenState extends State<MatchLoadoutScreen> {
         title: const Text('تجهيز المباراة'),
         centerTitle: true,
         actions: [
+          if (widget.social != null && _room != null)
+            IconButton(
+              key: const ValueKey('invite-friend'),
+              tooltip: 'دعوة صديق',
+              onPressed: _inviteFriend,
+              icon: const Icon(Icons.person_add),
+            ),
           if (!kIsWeb)
             TextButton.icon(
               key: const ValueKey('open-lan-play'),

@@ -122,6 +122,8 @@ class WebSocketGameHost {
 
   final Map<String, GameServerSession> _rooms = {};
   final Map<String, WebSocket> _sockets = {};
+  /// Room code -> id of the player who created the room (may kick before start).
+  final Map<String, String> _roomOwners = {};
   final Random _random = Random.secure();
 
   HttpServer? _server;
@@ -330,6 +332,7 @@ class WebSocketGameHost {
     }
 
     _rooms.removeWhere((_, room) => room.shouldRemove);
+    _roomOwners.removeWhere((code, _) => !_rooms.containsKey(code));
   }
 
   void _broadcastSnapshots() {
@@ -457,6 +460,14 @@ class WebSocketGameHost {
             return;
           }
 
+          if (message['type'] == 'kick') {
+            _send(socket, {
+              'type': 'kick_result',
+              'error': _kick(currentRoom, currentPlayer, message['playerId']),
+            });
+            return;
+          }
+
           final sequence = message['seq'];
           if (sequence is! int || sequence <= currentPlayer.lastSequence) {
             _send(socket, {
@@ -527,6 +538,7 @@ class WebSocketGameHost {
             return;
           }
           _rooms[code] = room;
+          _roomOwners[code] = player.id;
           break;
         case 'join':
           final code = message['code'];
@@ -608,6 +620,30 @@ class WebSocketGameHost {
     if (socket.readyState == WebSocket.open) {
       socket.add(jsonEncode(message));
     }
+  }
+
+  /// Plan: the room owner can remove a player before the match starts.
+  String? _kick(
+    GameServerSession room,
+    GameServerPlayer requester,
+    Object? targetId,
+  ) {
+    if (_roomOwners[room.code] != requester.id) return 'not_room_owner';
+    final phase = room.snapshot()['phase'];
+    if (phase != null && phase != 'waiting') return 'match_started';
+    if (targetId is! String || targetId == requester.id) return 'bad_target';
+    GameServerPlayer? target;
+    for (final p in room.players) {
+      if (p.id == targetId) target = p;
+    }
+    if (target == null) return 'unknown_player';
+    final targetSocket = _sockets.remove(target.id);
+    room.leave(target);
+    if (targetSocket != null) {
+      _send(targetSocket, {'type': 'error', 'reason': 'kicked'});
+      targetSocket.close(WebSocketStatus.normalClosure, 'kicked');
+    }
+    return null;
   }
 
   Future<void> close() async {

@@ -80,3 +80,19 @@ Still required before production use:
 - Live staging verification of token expiry/revocation semantics remains required. The gateway now revalidates active sessions every 60 seconds and a local test simulates revocation, identity mismatch and verifier failure handling; this does not replace a real Supabase staging test.
 
 No real cloud project, credentials or staging environment were available during this code pass. The database schema and adapters are source changes only until an owner creates and configures the Supabase project.
+
+
+## Social and matchmaking (202611290001_social_matchmaking.sql)
+
+Usernames, avatars, friends (request / accept / decline / remove), username
+search, public player statistics, room invites between friends, and random
+matchmaking that groups four players who chose the same duration and server.
+Clients get no table privileges; every action is a `SECURITY DEFINER` function
+that derives the caller from `auth.uid()`.
+
+Validation: apply all migrations to a scratch Postgres with a minimal `auth`
+schema shim, then run `validation/social_matchmaking_scenarios.sql`; it ends
+with `ALL_SOCIAL_SCENARIOS_PASSED` (24 checks).
+
+The app reads the public game server address for matchmaking from
+`--dart-define=GAME_SERVER_URL=wss://...`.

@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../social/social_service.dart';
 import 'player_account_data_service.dart';
 
 /// Mobile account/session adapter for Supabase Auth.
@@ -37,6 +38,8 @@ class SupabaseAccountService {
   }
 
   PlayerAccountDataService get playerData => PlayerAccountDataService(_client);
+
+  SocialService get social => SocialService.supabase(_client);
 
   User? get currentUser => _client.auth.currentUser;
   bool get isSignedIn => currentUser != null;
