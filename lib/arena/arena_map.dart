@@ -276,6 +276,17 @@ class ArenaMap {
     '~': 2.5,
   };
 
+  /// Plan: starting crystal HP values, weakest to strongest.
+  static const List<double> crystalStartingHealth = [
+    500,
+    700,
+    900,
+    1200,
+    1500,
+    1800,
+    2200,
+  ];
+
   /// Movement speed multiplier while standing in water.
   static const double waterSpeedFactor = 0.5;
 
@@ -386,8 +397,23 @@ class ArenaMap {
         spawnY: spawn[1].toDouble(),
         cameraYawDeg: (rawPlayer['cameraYawDeg'] as num).toInt(),
       ));
-      for (final rawCrystal
-          in (rawPlayer['crystals'] as List).cast<Map<String, dynamic>>()) {
+      // Plan: the seven starting crystals have 500, 700, 900, 1200, 1500,
+      // 1800 and 2200 HP. The map's authored strength order decides which
+      // crystal gets which value (outer weakest, heart strongest).
+      final rawCrystals =
+          (rawPlayer['crystals'] as List).cast<Map<String, dynamic>>();
+      final order = [...rawCrystals]..sort((a, b) {
+          final byHp = (a['hp'] as num).compareTo(b['hp'] as num);
+          return byHp != 0
+              ? byHp
+              : (a['id'] as String).compareTo(b['id'] as String);
+        });
+      final planHp = <String, double>{
+        for (var i = 0; i < order.length; i++)
+          order[i]['id'] as String: crystalStartingHealth[
+              i.clamp(0, crystalStartingHealth.length - 1)],
+      };
+      for (final rawCrystal in rawCrystals) {
         crystals.add(ArenaCrystal(
           id: rawCrystal['id'] as String,
           ownerId: id,
@@ -395,7 +421,7 @@ class ArenaMap {
           x: (rawCrystal['x'] as num).toDouble(),
           y: (rawCrystal['y'] as num).toDouble(),
           footprint: ArenaRect.fromJson(rawCrystal['footprint']),
-          maxHealth: (rawCrystal['hp'] as num).toDouble(),
+          maxHealth: planHp[rawCrystal['id'] as String]!,
         ));
       }
       for (final rawTower

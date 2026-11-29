@@ -273,17 +273,16 @@ class ArenaMatch {
         size: point.id == 'CentralAltar' ? MineSize.large : MineSize.medium,
       ));
     }
-    // Small mines between each castle and the centre.
-    for (final (i, pos) in const [
-      (0.0, -22.0),
-      (22.0, 0.0),
-      (0.0, 22.0),
-      (-22.0, 0.0)
-    ].indexed) {
-      final cell = map.nearestWalkable(map.worldToCell(pos.$1, pos.$2));
-      final c = map.cellCenter(cell);
+    // Plan: eight neutral mines. One large (centre), four medium (wells)
+    // and three small ones placed randomly each match.
+    for (var n = 0; n < ArenaBalance.smallMineCount; n++) {
+      final spot = _randomOpenSpot();
+      if (spot == null) continue;
       mines.add(ArenaMine(
-          id: 'SmallMine${i + 1}', x: c.$1, y: c.$2, size: MineSize.small));
+          id: 'SmallMine${n + 1}',
+          x: spot.$1,
+          y: spot.$2,
+          size: MineSize.small));
     }
 
     // Plan: each player starts with a free army of 20 beside the castle.
@@ -519,8 +518,18 @@ class ArenaMatch {
     const r2 = engagementRadius * engagementRadius;
     if (d2(unit.positionX, unit.positionY) <= r2) return true;
     final hero = _heroByOwner[unit.ownerId];
-    return hero != null && hero.isAlive && d2(hero.x, hero.y) <= r2;
+    if (hero != null && hero.isAlive && d2(hero.x, hero.y) <= r2) return true;
+    // Plan: monsters automatically defend their owner's crystals.
+    if (target.kind == MonsterTargetKind.crystal) return false;
+    const defend2 = defenseRadius * defenseRadius;
+    for (final c in map.crystalsOf(unit.ownerId)) {
+      if (c.isAlive && d2(c.x, c.y) <= defend2) return true;
+    }
+    return false;
   }
+
+  /// Enemies this close to an own crystal pull the army back to defend.
+  static const double defenseRadius = 8;
 
   final Map<String, ArenaHeroState> _heroByOwner = {};
 

@@ -88,7 +88,7 @@ void main() {
   test('mines: 10 s capture, contested pause, production must be collected',
       () async {
     final m = await newMatch();
-    expect(m.mines.length, 9);
+    expect(m.mines.length, 8, reason: "plan: eight neutral mines");
     expect(m.mines.map((x) => x.size).toSet(), MineSize.values.toSet());
     final mine = m.mines.firstWhere((x) => x.size == MineSize.small);
     final me = m.localHero;
@@ -179,5 +179,37 @@ void main() {
     final sw = Stopwatch()..start();
     step(m, 30);
     expect(sw.elapsed, lessThan(const Duration(seconds: 10)));
+  });
+
+  test('crystals start with the plan HP values', () async {
+    final m = await newMatch();
+    for (final p in m.map.players) {
+      final hp = m.map.crystalsOf(p.id).map((c) => c.maxHealth).toList()
+        ..sort();
+      expect(hp, [500, 700, 900, 1200, 1500, 1800, 2200]);
+      final heart = m.map.crystalsOf(p.id).firstWhere((c) => c.tier == 'heart');
+      expect(heart.maxHealth, 2200, reason: 'strongest authored crystal');
+    }
+  });
+
+  test('armies come back to defend their crystals', () async {
+    final m = await newMatch();
+    final crystal = m.map.crystalsOf('P1').first;
+    final intruder = m.heroes[2]
+      ..x = crystal.x + 2
+      ..y = crystal.y
+      ..protectionRemaining = 999;
+    // Send P1's hero (and so its army) far away.
+    m.localHero
+      ..x = 30
+      ..y = 30;
+    for (final u in m.playerArmies['P1']!.units) {
+      u.positionX = crystal.x + 20;
+      u.positionY = crystal.y;
+    }
+    step(m, 0.2);
+    final defenders = m.playerArmies['P1']!.units
+        .where((u) => u.targetId == intruder.id || u.targetId == 'hero:P3');
+    expect(defenders, isNotEmpty);
   });
 }

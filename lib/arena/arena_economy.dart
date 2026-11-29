@@ -103,6 +103,7 @@ class ArenaBalance {
       (stats.purchaseCost ~/ 4).clamp(2, 60);
 
   // Mines
+  static const int smallMineCount = 3; // 1 large + 4 medium + 3 small = 8
   static const double mineCaptureSeconds = 10;
   static const double mineProduceSeconds = 6;
   static const int maxPilesPerMine = 4;
