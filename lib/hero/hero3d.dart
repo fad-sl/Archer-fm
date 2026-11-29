@@ -54,6 +54,7 @@ class Hero3D {
   double _t = 0, _step = 0;
   double _heading = 0, _yaw = 0;
   int _combo = 0;
+  int maxCombo = 5;
   bool _queued = false;
   int _n = 0;
   Map<String, dynamic> _anims = {};
@@ -69,6 +70,8 @@ class Hero3D {
 
   void Function(ui.Offset center, double radius, int damage)? onHit;
   void Function(String sound)? onSound;
+  void Function(int step)? onStrike;
+  bool get canAct => _free;
   List<ui.Offset> Function()? targets;
 
   bool get isDead => anim == 'death';
@@ -148,6 +151,7 @@ class Hero3D {
     _queued = false;
     _set('attack${i + 1}');
     _after(const [.1, .1, .12, .15, .3][i], () {
+      onStrike?.call(i);
       onSound?.call('swish');
       final c = position + aim * (height * .33);
       if (_ranged) {
@@ -284,7 +288,7 @@ class Hero3D {
     final clip = _clips[anim]!;
     final end = anim == 'ult1' ? 2.0 : (clip.loop || isDead ? double.infinity : clip.secs);
     if (_t >= end) {
-      if (anim.startsWith('attack') && _queued && _combo < 4) {
+      if (anim.startsWith('attack') && _queued && _combo < maxCombo - 1) {
         _combo++;
         _strike();
       } else {
